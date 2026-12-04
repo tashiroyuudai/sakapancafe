@@ -114,6 +114,7 @@ class Menu(models.Model):
     FALLBACK_PHOTOS = {
         "ヘルシーサンド": "healthy-sand-1",
         "ハンバーグサンド": "hamburg-sand",
+        "ハンバーガーサンド": "hamburg-sand",  # 本番での登録名
         "コロッケサンド": "croquette-sand",
         "ハムチーズサンド": "ham-cheese-sand",
         "スペシャルハムチーズサンド": "special-ham-cheese-sand",

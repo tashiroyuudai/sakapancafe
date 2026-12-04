@@ -21,5 +21,6 @@ server {
     location / {
         uwsgi_pass  WEB_CONTAINER_NAME;
         include     /etc/nginx/uwsgi_params;
+        uwsgi_read_timeout 60;
     }
 }

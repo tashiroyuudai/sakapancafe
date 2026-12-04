@@ -1,161 +1,578 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="ja">
-    <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
-        <meta name="description" content="" />
-        <meta name="author" content="" />
-        <title>ようこそさかぱんカフェへ</title>
-        <!-- Favicon-->
-        <link rel="icon" type="image/x-icon" href="assets/favicon.ico" />
-        <script src="https://use.fontawesome.com/releases/v6.3.0/js/all.js" crossorigin="anonymous"></script>
-        <!-- Google fonts-->
-        <link href="https://fonts.googleapis.com/css?family=Merriweather+Sans:400,700" rel="stylesheet" />
-        <link href="https://fonts.googleapis.com/css?family=Merriweather:400,300,300italic,400italic,700,700italic" rel="stylesheet" type="text/css" />
+{% extends "base.html" %}
+{% load static lp_tags %}
 
-        <!-- Bootstrap Icons-->
-        <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.5.0/font/bootstrap-icons.css" rel="stylesheet" />
-        <!-- Core theme CSS (includes Bootstrap)-->
-        <link href={% static "css/styles.css" %} rel="stylesheet" >
-        <link href={% static "css/headers.css" %} rel="stylesheet" >
-    </head>
-<body id="page-top">
-    <!-- Navigation-->
-    <nav class="navbar navbar-expand-lg navbar-light fixed-top py-3" id="mainNav">
-        <div class="container px-4 px-lg-5">
-            <a class="navbar-brand" href="#page-top">さかぱんカフェ</a>
-            <button class="navbar-toggler navbar-toggler-right" type="button" data-bs-toggle="collapse" data-bs-target="#navbarResponsive" aria-controls="navbarResponsive" aria-expanded="false" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
-            <div class="collapse navbar-collapse" id="navbarResponsive">
-                <ul class="navbar-nav ms-auto my-2 my-lg-0">
-                    <li class="nav-item"><a class="nav-link" href="#portfolio">メニュー</a></li>
-                    <li class="nav-item"><a class="nav-link" href="#services">アクセス</a></li>
-                    <li class="nav-item"><a class="nav-link" href="#reservation">予約</a></li>
-                </ul>
-            </div>
-        </div>
-    </nav>
-<!-- Masthead-->
-<header class="masthead">
-    <div class="container px-4 px-lg-5 h-100">
-        <div class="row gx-4 gx-lg-5 h-100 align-items-center justify-content-center text-center">
-            <div class="col-lg-8 align-self-end">
-                <h1 class="text-white font-weight-bold">さかぱんカフェ</h1>
-                <hr class="divider" />
-            </div>
-            <div class="col-lg-8 align-self-baseline">
-                <p class="text-white-75 mb-5">
-                    この度「さかぱんカフェ」という、サンドイッチ専門店をオープン予定です！<br>
-                    <br>
-                    甲府西高校の卒業生の方にお世話になった「さかぱん」は、私の父が経営するお店でした。さかぱんの娘として育ち、父のパンを再現しながら、私のアレンジを加え、優しい味のサンドイッチが完成しましたので、ぜひお近くにお寄りの際はいらしてください。
-                    <br>
-                    貢川の朗月堂さん隣。南西プラザの２階で開店準備中です。
-                    <br><br>
-                    準備模様はnoteで更新中。<br><br>
-                    <a class="btn btn-primary" href="https://note.com/sakapan_cafe">準備奮闘記へ</a>
-                    <br>
-                </p>
-            </div>
-        </div>
-    </div>
-</header>
-
+{% block extra_head %}
+  <link rel="preload" as="image" type="image/webp" imagesrcset="{% lp_srcset 'interior-2' %}" imagesizes="100vw" fetchpriority="high">
+  {% store_jsonld store %}
+{% endblock %}
 
 {% block content %}
-<!-- Portfolio-->
-<div id="portfolio">
-    <div class="container-fluid p-0">
-        <div class="row g-0">
-            <a class="btn btn-primary" href="{% url 'sakapansite:menu'%}">メニュー</a>
-            {% for record in menu_items %}
-            <div class="col-lg-4 col-sm-6">
-                <a class="portfolio-box" href="{% url 'sakapansite:data-detail' record.pk %}" title="menu">
-                    <div class="trimming">
-                        <img class="img-fluid" src="{{ record.image.url }}" alt="..." >
-                    </div>
-                    <div class="portfolio-box-caption">
-                        <div class="project-category text-white-50">{{ record.category }}</div>
-                        <div class="project-name">{{ record.title }}</div>
-                    </div>
-                </a>
-            </div>
-            {% endfor %}
-        </div>
+<!-- 1. ヒーロー -->
+<section class="hero" id="top">
+  <div class="hero-photo">
+    {% lp_img 'interior-2' 'ターコイズの壁とグリーンの椅子が並ぶさかぱんcafeの店内' sizes='100vw' priority=True %}
+  </div>
+  <div class="container">
+    <div class="hero-inner">
+      <span class="hero-eyebrow">Sandwich &amp; Cafe</span>
+      <h1 class="hero-title">{{ store.tagline }}</h1>
+      <p class="hero-desc">{{ store.hero_description }}</p>
+      <div class="hero-ctas">
+        <a class="btn btn-sun" href="#reservation">席を予約する</a>
+        <a class="btn btn-ghost-white" href="#menu">メニューを見る</a>
+      </div>
     </div>
-</div>
-
-<div id="services">
-    <div class="container-fluid p-0">
-        <div class="row g-0">
-            <a class="btn btn-primary" href="#about">アクセス</a>
-            <iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d4584.8713924183385!2d138.55241398949147!3d35.65252802389428!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x601bf764f8ae44d9%3A0x20e3bab54d14ffb7!2z44CSNDAwLTAwNDEg5bGx5qKo55yM55Sy5bqc5biC5LiK55-z55Sw77yU5LiB55uu77yR4oiS77yT77ySIOWNl-ilv-ODl-ODqeOCtg!5e0!3m2!1sja!2sjp!4v1721826900413!5m2!1sja!2sjp" width="400" height="300" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-       </div>
-    </div>
-</div>
-
-<div id="reservation">
-    <div class="container-fluid p-0">
-        <div class="row g-0 text-center">   
-            <a class="btn btn-primary" href="#about">予約</a>
-        </div>
-        
-        <br><br><br>
-        <div class="text-center">   
-            <a class="btn btn-primary" href="#">comming soon</a>
-            {% comment %} <a class="btn btn-primary" href="{% url 'calendarapp:calendar_view' %}">予約フォームへ</a> {% endcomment %}
-        </div>
-        <br><br><br>
-    </div>
-</div>
-
-{% endblock %}
-<section class="page-section bg-light text-white">
-    <div class="container px-4 px-lg-5 text-center">
-        <div class="row gx-4 gx-lg-5 justify-content-center">
-            <div class="col-md-10 col-lg-8 col-xl-7">
-                <div class="small text-center text-muted fst-italic">各種情報はコチラをチェック！</div><br>
-                <ul class="list-inline text-center">
-                    <li class="list-inline-item">
-                        <a href="https://x.com/sakapan_cafe">
-                            <span class="fa-stack fa-lg">
-                                <i class="fas fa-circle fa-stack-2x"></i>
-                                <i class="fab fa-twitter fa-stack-1x fa-inverse"></i>
-                            </span>
-                        </a>
-                    </li>
-                    <li class="list-inline-item">
-                        <a href="https://www.youtube.com/@%E3%81%95%E3%81%8B%E3%81%B1%E3%82%93%E3%82%AB%E3%83%95%E3%82%A7%E9%96%8B%E5%BA%97%E6%BA%96%E5%82%99%E4%B8%AD">
-                            <span class="fa-stack fa-lg">
-                                <i class="fas fa-circle fa-stack-2x"></i>
-                                <i class="fab fa-youtube fa-stack-1x fa-inverse"></i>
-                            </span>
-                        </a>
-                    </li>
-                    <li class="list-inline-item">
-                        <a href="https://www.instagram.com/sakapan.cafe/">
-                            <span class="fa-stack fa-lg">
-                                <i class="fas fa-circle fa-stack-2x"></i>
-                                <i class="fab fa-instagram fa-stack-1x fa-inverse"></i>
-                            </span>
-                        </a>
-                    </li>
-                </ul>
-                <br><hr>
-                <div class="small text-center text-muted fst-italic"> &copy; さかぱん姉妹 2018</div>
-
-            </div>
-        </div>
-    </div>
+  </div>
+  <div class="hero-badge" aria-hidden="true">
+    <span><small>HOMEMADE</small><strong>自家製パンの<br>サンドイッチ</strong></span>
+  </div>
+  <span class="hero-scroll" aria-hidden="true">SCROLL</span>
 </section>
-<!-- Contact-->
-            </div>
-        </div>
+
+<!-- 営業概要バー -->
+<div class="hero-infobar">
+  <div class="container">
+    <div class="infobar-grid">
+      <div class="infobar-item">
+        <span class="infobar-label">OPEN</span>
+        <span class="infobar-value">{{ store.open_time|time:"H:i" }}〜{{ store.close_time|time:"H:i" }}（{{ store.closed_days_text }}）</span>
+      </div>
+      <div class="infobar-item">
+        <span class="infobar-label">SEATS</span>
+        <span class="infobar-value">{{ store.seat_total }}席（テーブル{{ store.seat_table_count }}・カウンター{{ store.seat_counter_count }}）</span>
+      </div>
+      <div class="infobar-item">
+        <span class="infobar-label">PARKING</span>
+        <span class="infobar-value">共用{{ store.parking_info|cut:"共用" }} ／ {{ store.smoking_info }}</span>
+      </div>
+      <div class="infobar-item">
+        <span class="infobar-label">LOCATION</span>
+        <span class="infobar-value">{{ store.landmark }}</span>
+      </div>
     </div>
-</footer>
-<!-- Bootstrap core JS-->
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js"></script>
-<!-- SimpleLightbox plugin JS-->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/SimpleLightbox/2.1.0/simpleLightbox.min.js"></script>
-<script src={% static "js/scripts.js"%}></script>
-</body>
-</html>
+  </div>
+</div>
+
+<!-- 営業日・臨時休業お知らせバー -->
+<div class="notice-strip edge-top">
+  <div class="container notice-strip-inner">
+    <div>
+      <span class="notice-badge">営業案内</span>
+      {% if store.temporary_closure_notice or upcoming_closures %}
+        {% if store.temporary_closure_notice %}{{ store.temporary_closure_notice }} {% endif %}
+        {% if upcoming_closures %}
+          {% for c in upcoming_closures %}
+            <strong>{{ c.date|date:"Y年n月j日(D)" }}</strong>{% if c.reason %}（{{ c.reason }}）{% endif %}{% if not forloop.last %} / {% endif %}
+          {% endfor %}
+        {% endif %}
+      {% else %}
+        {{ store.business_days_notice }}
+      {% endif %}
+    </div>
+    {% if store.instagram_url %}
+      <a class="notice-link" href="{{ store.instagram_url }}" target="_blank" rel="noopener noreferrer">最新の営業日をInstagramで見る →</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- 2. 店の紹介 -->
+<section class="section section-aqua edge-top" id="story">
+  <div class="container">
+    <div class="story-grid">
+      <div class="story-photos" data-reveal>
+        <div class="story-photo-main">
+          {% lp_img 'interior-1' '黒板アートとグリーンに囲まれたカウンター席' sizes='(max-width: 760px) 60vw, (max-width: 960px) 90vw, 560px' %}
+        </div>
+        <div class="story-photo-sub">
+          {% lp_img 'healthy-sand-1' 'クラフト紙に包んだヘルシーサンド' sizes='(max-width: 760px) 30vw, (max-width: 960px) 40vw, 250px' %}
+        </div>
+        <span class="story-photo-tag">SINCE 2018</span>
+      </div>
+
+      <div class="about-copy" data-reveal>
+        <span class="kicker">Our Story</span>
+        <h2 class="section-title" style="margin-bottom:24px;">{{ store.story_title }}</h2>
+        {{ store.story_body|linebreaks }}
+        {% if store.open_date_note %}
+          <p class="about-note">{{ store.open_date_note }}。お近くにお越しの際はぜひお立ち寄りください。</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="feature-list">
+      <div class="feature-row" data-reveal>
+        <span class="feature-num">01</span>
+        <h3>国産小麦・天然酵母の自家製パン</h3>
+        <p>香り豊かな全粒粉パンやふわふわの食パンを、サンドイッチに合わせて丁寧に焼き上げています。</p>
+      </div>
+      <div class="feature-row" data-reveal>
+        <span class="feature-num">02</span>
+        <h3>具材もソースも、ひとつずつ手作り</h3>
+        <p>コロッケやハンバーグ、ソースにいたるまで、毎日でも食べたくなるやさしい味わいに仕上げています。</p>
+      </div>
+      <div class="feature-row" data-reveal>
+        <span class="feature-num">03</span>
+        <h3>ランチもテイクアウトも気軽に</h3>
+        <p>テーブル{{ store.seat_table_count }}席・カウンター{{ store.seat_counter_count }}席。おひとり様のご利用やテイクアウトも歓迎です。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 写真ギャラリー（横に流れる） -->
+<div class="photo-marquee section-white" aria-label="店内と料理の写真">
+  <div class="marquee-track">
+    <figure>{% lp_img 'hamburg-sand' 'ハンバーグサンド' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'entrance' 'お店の入口' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'croquette-sand' 'コロッケサンド' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'burger' '自家製バンズのハンバーガー' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'tamagoyaki-sand' 'たまご焼きサンド' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'coffee' 'ロゴ入りコースターとハンドドリップコーヒー' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'ham-cheese-pair' 'ハムチーズサンドとスペシャルハムチーズサンド' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'honey-cheese' 'ハニーチーズトースト' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'healthy-sand-2' '野菜たっぷりのサンドイッチ' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'egg-sand' 'たまごサンド' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'hamburg-sand' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'entrance' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'croquette-sand' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'burger' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'tamagoyaki-sand' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'coffee' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'ham-cheese-pair' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'honey-cheese' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'healthy-sand-2' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'egg-sand' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+  </div>
+</div>
+
+<!-- 3. メニュー -->
+<section class="section section-kraft" id="menu">
+  <div class="container">
+    <div class="section-header split">
+      <div>
+        <span class="kicker">Menu</span>
+        <h2 class="section-title">毎日の手作りメニュー</h2>
+        <p class="section-lead">ボリュームたっぷりのサンドイッチや自家製バンズのハンバーガー、ハンドドリップコーヒーをご用意しています。</p>
+      </div>
+      <div class="menu-filters" role="tablist" aria-label="メニューカテゴリー">
+        <button type="button" class="filter-pill active" data-menu-filter="all">すべて</button>
+        {% for cat in categories %}
+          <button type="button" class="filter-pill" data-menu-filter="cat-{{ cat.id }}">{{ cat.category }}</button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="menu-grid">
+      {% for item in main_menus %}
+        <article class="menu-card" data-reveal data-menu-card data-category="cat-{{ item.category_id }}">
+          <div class="menu-media">
+            {% if item.image %}
+              <img src="{{ item.image.url }}" alt="{{ item.title }}" loading="lazy" decoding="async">
+            {% elif item.fallback_photo %}
+              {% lp_img item.fallback_photo item.title sizes='(max-width: 760px) 62vw, (max-width: 960px) 46vw, 370px' %}
+            {% else %}
+              <div class="menu-placeholder">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 11c0-3.5 3.6-6 8-6s8 2.5 8 6v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5Z"/>
+                  <path d="M4 13h16"/>
+                </svg>
+                <span>{{ item.category.category }}</span>
+              </div>
+            {% endif %}
+            <div class="menu-badges">
+              <div>
+                {% if item.badge_text %}
+                  <span class="pill-tag accent">{{ item.badge_text }}</span>
+                {% endif %}
+              </div>
+              <div>
+                {% if item.is_sold_out %}
+                  <span class="pill-tag soldout">売り切れ</span>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+          <div class="menu-body">
+            <div class="menu-cat">{{ item.category.category }}</div>
+            <div class="menu-head">
+              <h3 class="menu-title"><a href="{% url 'sakapansite:data-detail' item.pk %}" style="color: inherit;">{{ item.title }}</a></h3>
+              {% if item.is_price_confirmed %}
+                <span class="menu-price">{{ item.display_price }}<small class="tax">（税込）</small></span>
+              {% else %}
+                <span class="menu-price unconfirmed">価格確認中</span>
+              {% endif %}
+            </div>
+            <p class="menu-desc">{{ item.body|default:"店内で丁寧に仕込んだ手作りメニューです。" }}</p>
+
+            <div class="menu-actions">
+              <a href="{% url 'sakapansite:data-detail' item.pk %}" class="btn btn-outline btn-sm">詳細</a>
+              {% if store.pickup_reservation_enabled and item.is_pickup_eligible %}
+                {% if item.is_sold_out %}
+                  <span class="pill-tag soldout">本日売り切れ</span>
+                {% else %}
+                  <button type="button" class="btn btn-soft-blue btn-sm" data-add-pickup="{{ item.id }}">受取予約に追加</button>
+                {% endif %}
+              {% endif %}
+            </div>
+          </div>
+        </article>
+      {% empty %}
+        <p class="section-lead">現在表示できるメニューを準備中です。</p>
+      {% endfor %}
+    </div>
+
+    {% if set_menus %}
+      <div class="set-box">
+        <h3 class="set-box-title">セットメニュー</h3>
+        <div class="set-list">
+          {% for s in set_menus %}
+            <div class="set-item">
+              <div>
+                <strong>{{ s.title }}</strong>
+                {% if s.body %}<div style="font-size:0.8rem;color:var(--ink-muted);font-weight:400;">{{ s.body }}</div>{% endif %}
+              </div>
+              <span class="menu-price">{{ s.display_price }}<small class="tax">（税込）</small></span>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+
+    <p class="menu-footnote"><strong>※金額はすべて税込み表示です。</strong>{{ store.price_notice }}</p>
+  </div>
+</section>
+
+<!-- 4. 予約（席予約・商品受け取り予約） -->
+<section class="section section-aqua" id="reservation">
+  <div class="container">
+    <div class="section-header center">
+      <span class="kicker">Reservation</span>
+      <h2 class="section-title">席予約・商品受け取り予約</h2>
+      <p class="section-lead">
+        店内でのお食事のご予約と、テイクアウト商品の事前受け取り予約を切り替えられます。
+      </p>
+    </div>
+
+    <div class="reservation-shell" id="reservationApp">
+      <div class="tab-bar" role="tablist" aria-label="予約種別の選択">
+        <button type="button" class="tab-btn active" data-res-tab="seat" role="tab" aria-selected="true" {% if not store.seat_reservation_enabled %}disabled{% endif %}>
+          席を予約する
+        </button>
+        <button type="button" class="tab-btn" data-res-tab="pickup" role="tab" aria-selected="false" {% if not store.pickup_reservation_enabled %}disabled{% endif %}>
+          商品受け取りを予約する
+        </button>
+      </div>
+
+      <div class="policy-banner">
+        {% if store.require_store_confirmation %}
+          <strong>ご注意：ご予約は原則として「店舗確認後に確定」となります。</strong>
+          お申し込み後、店舗からの確認連絡をもって確定いたします。
+        {% else %}
+          <strong>Web受付即時確定：</strong>空き枠がある時間帯はその場でご予約を受け付けます。
+        {% endif %}
+        （受付時間 {{ store.open_time|time:"H:i" }}〜{{ store.last_reservation_time|time:"H:i" }} ／ {{ store.reservation_cutoff_hours }}時間前まで受付 ／ {{ store.max_advance_days }}日先まで）
+      </div>
+
+      <div id="reservationSuccess" class="alert alert-success" hidden></div>
+      <div id="reservationErrors" class="alert alert-error" hidden></div>
+
+      <form id="reservationForm" novalidate>
+        {% csrf_token %}
+        <div class="hp-field" aria-hidden="true">
+          <label for="resWebsite">Website</label>
+          <input type="text" id="resWebsite" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
+        <div class="reservation-grid" style="margin-top: 14px;">
+          <div>
+            <div class="calendar-card">
+              <div class="cal-header">
+                <button type="button" class="cal-nav" id="calPrevBtn" aria-label="前の月">‹</button>
+                <div class="cal-month" id="calMonthLabel"></div>
+                <button type="button" class="cal-nav" id="calNextBtn" aria-label="次の月">›</button>
+              </div>
+              <div class="cal-grid" id="calGrid"></div>
+              <div class="cal-legend">
+                <span>選択日：<strong id="selectedDateLabel">{{ default_date_iso }}</strong></span>
+                <span>※斜線日は休業日または受付期間外です</span>
+              </div>
+            </div>
+
+            <div class="slot-section">
+              <div style="font-weight:700;font-size:0.9rem;">時間帯を選ぶ</div>
+              <div id="slotStatusMsg" style="font-size:0.82rem;color:var(--ink-muted);margin-top:2px;"></div>
+              <div class="slot-grid" id="slotGrid"></div>
+            </div>
+          </div>
+
+          <div class="form-stack">
+            <div id="seatOnlyFields" class="form-stack">
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="resGuests">人数<span class="req-badge">必須</span></label>
+                  <select id="resGuests" name="guests">
+                    {% for i in "12345678"|make_list %}
+                      <option value="{{ i }}">{{ i }}名</option>
+                    {% endfor %}
+                    {% if store.seat_total > 8 %}
+                      <option value="9">9名</option>
+                      <option value="10">10名</option>
+                      <option value="12">12名</option>
+                      <option value="{{ store.seat_total }}">{{ store.seat_total }}名（貸切相談）</option>
+                    {% endif %}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="resSeatingPref">ご希望のお席<span class="opt-badge">任意</span></label>
+                  <select id="resSeatingPref" name="seating_preference">
+                    <option value="any">指定なし（テーブル{{ store.seat_table_count }}・カウンター{{ store.seat_counter_count }}）</option>
+                    <option value="table">テーブル席希望</option>
+                    <option value="counter">カウンター席希望</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div id="pickupOnlyFields" class="form-stack">
+              <div class="field">
+                <label><span id="itemsLabelText">ご注文希望・数量</span><span id="itemsBadge" class="opt-badge">任意</span></label>
+                <div id="itemsHelp" style="font-size:0.8rem;color:var(--ink-muted);margin-bottom:6px;">お席だけのご予約もできます。事前にご注文を決めている場合はお選びください（ご用意しておきます）。</div>
+                <div id="pickupPicker" class="pickup-picker"></div>
+                <div id="pickupSummary" style="font-size:0.84rem;font-weight:700;color:var(--blue);margin-top:6px;">選択中：0点</div>
+                <div id="itemsNote" style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">※当日の追加注文ももちろん承ります。</div>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="field">
+                <label for="resName">お名前<span class="req-badge">必須</span></label>
+                <input type="text" id="resName" name="name" maxlength="80" placeholder="例：山田 花子" required>
+              </div>
+              <div class="field">
+                <label for="resPhone">電話番号<span class="req-badge">必須</span></label>
+                <input type="tel" id="resPhone" name="phone" maxlength="20" placeholder="例：090-1234-5678" required>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="resEmail">メールアドレス<span id="resEmailBadge" class="opt-badge">任意</span></label>
+              <input type="email" id="resEmail" name="email" placeholder="example@example.com">
+            </div>
+
+            <div class="field">
+              <label for="resNote">備考・アレルギー・サイズ希望など<span class="opt-badge">任意</span></label>
+              <textarea id="resNote" name="note" rows="3" maxlength="1000" placeholder="ハンバーガーのサイズ（S/L）やご要望があればご記入ください"></textarea>
+            </div>
+
+            {% if turnstile_site_key %}
+              <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}"></div>
+            {% endif %}
+
+            <div class="form-notes">
+              <div><strong>キャンセルについて：</strong>{{ store.cancel_guide }}</div>
+              <div><strong>個人情報の取り扱い：</strong>{{ store.privacy_policy_text }}</div>
+            </div>
+
+            <button type="submit" id="reservationSubmitBtn" class="btn btn-primary" style="width:100%;">
+              この内容で予約を申し込む
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- 5. アクセス -->
+<section class="section section-white" id="access">
+  <div class="container">
+    <div class="section-header">
+      <span class="kicker">Access</span>
+      <h2 class="section-title">アクセス・店舗情報</h2>
+      <p class="section-lead">{{ store.landmark }}。お車でもお立ち寄りいただけます。</p>
+    </div>
+
+    <div class="access-grid">
+      <div class="info-card">
+        <dl class="spec-list">
+          <div class="spec-row"><dt>店名</dt><dd>{{ store.store_name }}</dd></div>
+          <div class="spec-row"><dt>住所</dt><dd>〒{{ store.postal_code }} {{ store.address }}<br><span style="font-size:0.84rem;color:var(--ink-muted);">{{ store.landmark }}</span></dd></div>
+          <div class="spec-row"><dt>交通手段</dt><dd>{{ store.access_note }}</dd></div>
+          <div class="spec-row"><dt>営業時間</dt><dd>{{ store.open_time|time:"H:i" }}〜{{ store.close_time|time:"H:i" }}</dd></div>
+          <div class="spec-row"><dt>定休日</dt><dd>{{ store.closed_days_text }}</dd></div>
+          <div class="spec-row"><dt>席数</dt><dd>{{ store.seat_total }}席（テーブル{{ store.seat_table_count }}席・カウンター{{ store.seat_counter_count }}席）</dd></div>
+          <div class="spec-row"><dt>駐車場</dt><dd>{{ store.parking_info }}</dd></div>
+          <div class="spec-row"><dt>お支払い</dt><dd>{{ store.payment_info }}</dd></div>
+          <div class="spec-row"><dt>喫煙・持ち帰り</dt><dd>{{ store.smoking_info }} ／ テイクアウト {{ store.takeout_info }}</dd></div>
+          <div class="spec-row">
+            <dt>電話番号</dt>
+            <dd>
+              {% if store.phone %}
+                <a href="tel:{{ store.phone }}">{{ store.phone }}</a>
+              {% else %}
+                <span style="color:var(--ink-muted);">非公開（ご連絡は<a href="#contact">お問い合わせフォーム</a>よりお願いいたします）</span>
+              {% endif %}
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="map-card">
+        <div class="map-entrance">
+          {% lp_img 'entrance' 'さかぱんcafeの入口' sizes='120px' %}
+          <p><strong>入口はこちら</strong>貢川の朗月堂さん隣、南西プラザを2階に登ると奥にございます。</p>
+        </div>
+        <div class="map-frame">
+          <iframe
+            src="{{ store.google_maps_embed_url }}"
+            title="{{ store.store_name }}の地図"
+            allowfullscreen=""
+            loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade"></iframe>
+        </div>
+        {% if store.google_maps_link %}
+          <a class="btn btn-blue" href="{{ store.google_maps_link }}" target="_blank" rel="noopener noreferrer">Googleマップで経路を見る</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. 口コミ・最新情報 -->
+<section class="section section-kraft" id="reviews">
+  <div class="container">
+    <div class="section-header">
+      <span class="kicker">News &amp; Reviews</span>
+      <h2 class="section-title">営業日案内・口コミ・SNS</h2>
+      <p class="section-lead">最新の営業スケジュールはテキストとInstagramの両方でお知らせしています。</p>
+    </div>
+
+    <div class="reviews-grid">
+      <div class="info-card">
+        <h3 style="margin:0 0 10px;font-size:1.08rem;">営業日・最新情報</h3>
+        <p style="margin:0 0 12px;color:var(--ink-muted);">{{ store.business_days_notice|linebreaksbr }}</p>
+        {% if store.temporary_closure_notice or upcoming_closures %}
+          <div class="policy-banner" style="margin-bottom:14px;">
+            <strong>臨時休業：</strong>
+            {% if store.temporary_closure_notice %}{{ store.temporary_closure_notice|linebreaksbr }}{% endif %}
+            {% if upcoming_closures %}
+              <ul class="closure-list">
+                {% for c in upcoming_closures %}
+                  <li>{{ c.date|date:"Y年n月j日(D)" }}{% if c.reason %}：{{ c.reason }}{% endif %}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          </div>
+        {% endif %}
+        <div class="link-cards">
+          {% if store.instagram_url %}
+            <a class="ext-link-card" href="{{ store.instagram_url }}" target="_blank" rel="noopener noreferrer"><span>Instagram</span><span>→</span></a>
+          {% endif %}
+          {% if store.x_url %}
+            <a class="ext-link-card" href="{{ store.x_url }}" target="_blank" rel="noopener noreferrer"><span>X（旧Twitter）</span><span>→</span></a>
+          {% endif %}
+          {% if store.facebook_url %}
+            <a class="ext-link-card" href="{{ store.facebook_url }}" target="_blank" rel="noopener noreferrer"><span>Facebook</span><span>→</span></a>
+          {% endif %}
+          {% if store.note_url %}
+            <a class="ext-link-card" href="{{ store.note_url }}" target="_blank" rel="noopener noreferrer"><span>公式 note</span><span>→</span></a>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="info-card">
+        <h3 style="margin:0 0 10px;font-size:1.08rem;">口コミ・店舗ページ</h3>
+        <p style="margin:0 0 10px;color:var(--ink-muted);">
+          ご来店の際は、食べログや Google マップへの口コミ投稿もぜひお願いいたします。お店づくりの励みになります。
+        </p>
+        {% if store.google_review_summary %}
+          <p style="margin:0 0 14px;font-weight:700;font-size:0.9rem;color:var(--blue);">{{ store.google_review_summary }}（掲載時点の参考情報）</p>
+        {% endif %}
+        <div class="link-cards">
+          {% if store.tabelog_reviews_url %}
+            <a class="ext-link-card" href="{{ store.tabelog_reviews_url }}" target="_blank" rel="noopener noreferrer"><span>食べログ 口コミ一覧</span><span>→</span></a>
+          {% endif %}
+          {% if store.tabelog_url %}
+            <a class="ext-link-card" href="{{ store.tabelog_url }}" target="_blank" rel="noopener noreferrer"><span>食べログ 店舗ページ</span><span>→</span></a>
+          {% endif %}
+          {% if store.google_maps_link %}
+            <a class="ext-link-card" href="{{ store.google_maps_link }}" target="_blank" rel="noopener noreferrer"><span>Google マップ・口コミ</span><span>→</span></a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7. お問い合わせ -->
+<section class="section section-aqua" id="contact">
+  <div class="container">
+    <div class="section-header center">
+      <span class="kicker">Contact</span>
+      <h2 class="section-title">お問い合わせ</h2>
+      <p class="section-lead">メニューやご予約のご相談、貸切などについてお気軽にお問い合わせください。</p>
+    </div>
+
+    <div class="contact-wrap">
+      <div id="contactSuccess" class="alert alert-success" hidden style="margin-bottom:14px;"></div>
+      <div id="contactErrors" class="alert alert-error" hidden style="margin-bottom:14px;"></div>
+
+      <form id="contactForm" class="form-stack" novalidate>
+        {% csrf_token %}
+        <div class="hp-field" aria-hidden="true">
+          <label for="contactWebsite">Website</label>
+          <input type="text" id="contactWebsite" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="contactName">お名前<span class="req-badge">必須</span></label>
+            <input type="text" id="contactName" name="name" maxlength="80" placeholder="例：山田 花子" required>
+          </div>
+          <div class="field">
+            <label for="contactEmail">メールアドレス<span class="req-badge">必須</span></label>
+            <input type="email" id="contactEmail" name="email" placeholder="example@example.com" required>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="contactPhone">電話番号<span class="opt-badge">任意</span></label>
+          <input type="tel" id="contactPhone" name="phone" maxlength="30" placeholder="例：090-1234-5678">
+        </div>
+
+        <div class="field">
+          <label for="contactMessage">お問い合わせ内容<span class="req-badge">必須</span></label>
+          <textarea id="contactMessage" name="message" rows="4" maxlength="2000" placeholder="お問い合わせ内容をご記入ください" required></textarea>
+        </div>
+
+        {% if turnstile_site_key %}
+          <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}"></div>
+        {% endif %}
+
+        <div class="form-notes">
+          <div><strong>個人情報の利用目的：</strong>{{ store.privacy_policy_text }}</div>
+        </div>
+
+        <button type="submit" id="contactSubmitBtn" class="btn btn-primary" style="width:100%;">お問い合わせを送信する</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  window.SAKAPAN_RESERVATION = {
+    todayIso: "{{ today_iso }}",
+    defaultDateIso: "{{ default_date_iso }}",
+    maxDateIso: "{{ max_date_iso }}",
+    closedDates: {{ closed_dates_json|safe }},
+    pickupMenus: {{ pickup_menus_json|safe }},
+    seatEnabled: {{ store.seat_reservation_enabled|yesno:"true,false" }},
+    pickupEnabled: {{ store.pickup_reservation_enabled|yesno:"true,false" }},
+    seatEmailRequired: {{ store.seat_email_required|yesno:"true,false" }},
+    pickupEmailRequired: {{ store.pickup_email_required|yesno:"true,false" }}
+  };
+</script>
+{% endblock %}

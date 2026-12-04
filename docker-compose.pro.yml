@@ -43,6 +43,21 @@ services:
     depends_on:
       - db
 
+  # Google の営業時間（休業日）を3時間ごとに同期する。API キー未設定なら何もせず待機する。
+  scheduler:
+    build:
+        context: .
+        args:
+          - WORK_DIR=${WORK_DIR}
+          - WORK_USER=${WORK_USER}
+    env_file: ./.env
+    restart: always
+    volumes:
+      - .:/home/${WORK_USER}/${WORK_DIR}
+    command: sh -c "while true; do python manage.py sync_google_hours || true; sleep 10800; done"
+    depends_on:
+      - db
+
   db:
     image: postgres:15
     container_name: ${DB_CONTAINER_NAME}

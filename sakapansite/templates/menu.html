@@ -1,48 +1,55 @@
 {% extends "base.html" %}
-{% block title%}{{object.title}}{% endblock %}
-        <!-- Page Header-->
-        {% block header%}
-        <!-- Masthead-->
-        <header class="mastheads">
-            <div class="container px-4 px-lg-5 h-100">
-                <div class="row gx-4 gx-lg-5 h-100 align-items-center justify-content-center text-center">
-                    <div class="col-lg-8 align-self-end">
-                        <h1 class="text-black font-weight-bold">さかぱんカフェ</h1>
-                        <hr class="divider" />
-                    </div>
-                    <div class="col-lg-8 align-self-baseline">
-                    </div>
+{% load lp_tags %}
+
+{% block title %}メニュー一覧｜{{ store.store_name }}{% endblock %}
+
+{% block content %}
+<section class="section section-kraft">
+  <div class="container">
+    <div class="section-header">
+      <span class="kicker">MENU LIST</span>
+      <h1 class="section-title">メニュー一覧</h1>
+      <p class="section-lead">※金額はすべて税込み表示です。{{ store.price_notice }}</p>
+    </div>
+
+    {% for group in grouped_menus %}
+      <div style="margin-bottom:44px;">
+        <h2 style="font-size:1.25rem;font-weight:800;margin:0 0 18px;padding-bottom:10px;border-bottom:2px solid var(--blue);display:inline-block;">
+          {{ group.category.category }}
+        </h2>
+        <div class="menu-grid">
+          {% for item in group.menus %}
+            <article class="menu-card">
+              <div class="menu-media">
+                {% if item.image %}
+                  <img src="{{ item.image.url }}" alt="{{ item.title }}" loading="lazy" decoding="async">
+                {% elif item.fallback_photo %}
+                  {% lp_img item.fallback_photo item.title sizes='(max-width: 760px) 62vw, (max-width: 960px) 46vw, 370px' %}
+                {% else %}
+                  <div class="menu-placeholder">
+                    <span>{{ item.category.category }}</span>
+                  </div>
+                {% endif %}
+              </div>
+              <div class="menu-body">
+                <div class="menu-head">
+                  <h3 class="menu-title">{{ item.title }}</h3>
+                  <span class="menu-price {% if not item.is_price_confirmed %}unconfirmed{% endif %}">
+                    {% if item.is_price_confirmed %}{{ item.display_price }}<small class="tax">（税込）</small>{% else %}価格確認中{% endif %}
+                  </span>
                 </div>
-            </div>
-        </header>
-        {% endblock %}
-        {% block content%}
-        <!-- Post Content-->
-        <article class="mb-4">
-            <div class="container px-4 px-lg-5">
-                <div class="row gx-4 gx-lg-5 justify-content-center">
-                    <h2>Menu</h2>
-                    <hr>
-                    <div>
-                        <h3 class="text-center">メニュー一覧</h3>
-                            <hr>
-                            <table>
-                            {% for record in category %}
-                                <h3 class="text-center">{{record.category}}</h3>
-                                {% for menus in menu %}
-                                {% for men in menus %}
-                                <tr>
-                                    <h5 class="text-center">{{ men.title }}</h5>
-                                    <h5 class="text-center">￥{{ men.price }}</h5>
-                                </tr>
-                                <tr>
-                                </tr>
-                                {% endfor %}
-                                {% endfor %}
-                            {% endfor %}
-                            </teble>
-                    </div>
+                <p class="menu-desc">{{ item.body|default:"店内で丁寧に仕込んだ手作りメニューです。" }}</p>
+                <div class="menu-actions">
+                  <a href="{% url 'sakapansite:data-detail' item.pk %}" class="btn btn-outline btn-sm">詳細を見る</a>
                 </div>
-            </div>
-        </article>        
-    {% endblock%}
+              </div>
+            </article>
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+
+    <a class="btn btn-primary" href="{% url 'sakapansite:index' %}#reservation">席・受取予約へ進む</a>
+  </div>
+</section>
+{% endblock %}

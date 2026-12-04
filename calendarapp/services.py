@@ -1,0 +1,475 @@
+from datetime import date, datetime, time, timedelta
+import re
+from django.db import transaction
+from django.db.models import Sum
+from django.utils import timezone
+
+from sakapansite.models import Menu, StoreSettings
+from sakapansite.notifications import dispatch_notification
+from sakapansite.security import (
+    check_rate_limit,
+    get_client_ip,
+    verify_honeypot,
+    verify_turnstile,
+)
+from .models import Calendar, PickupItem, Reservation
+
+ACTIVE_RESERVATION_STATUSES = ("received", "confirmed")
+PHONE_RE = re.compile(r"^[0-9+\-()\s]{8,20}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def is_closed_date(target_date: date, store_settings: StoreSettings) -> tuple[bool, str]:
+    closed_weekdays = store_settings.get_closed_weekday_set()
+    if target_date.weekday() in closed_weekdays:
+        return True, "定休日"
+    holiday = Calendar.objects.filter(date=target_date).first()
+    if holiday:
+        return True, holiday.reason or "休業日"
+    return False, ""
+
+
+def generate_time_slots(store_settings: StoreSettings) -> list[time]:
+    """予約できる時間枠（開店〜最終予約受付枠／閉店のうち早い方）。営業時間外の枠は作らない。"""
+    interval = max(10, int(store_settings.slot_interval_minutes or 30))
+    open_dt = datetime.combine(date.today(), store_settings.open_time)
+    end_time = min(store_settings.close_time, store_settings.last_reservation_time)
+    end_dt = datetime.combine(date.today(), end_time)
+
+    slots: list[time] = []
+    cur = open_dt
+    while cur <= end_dt:
+        slots.append(cur.time())
+        cur += timedelta(minutes=interval)
+    return slots
+
+
+def get_closed_dates_in_range(store_settings: StoreSettings, start_date: date, end_date: date) -> list[dict]:
+    closed_weekdays = store_settings.get_closed_weekday_set()
+    calendar_map = {
+        c.date: (c.reason or "休業日")
+        for c in Calendar.objects.filter(date__gte=start_date, date__lte=end_date)
+    }
+    items = []
+    cur = start_date
+    while cur <= end_date:
+        if cur in calendar_map:
+            items.append({"date": cur.isoformat(), "reason": calendar_map[cur]})
+        elif cur.weekday() in closed_weekdays:
+            items.append({"date": cur.isoformat(), "reason": "定休日"})
+        cur += timedelta(days=1)
+    return items
+
+
+def _minutes(t: time) -> int:
+    return t.hour * 60 + t.minute
+
+
+def get_seat_occupancy(target_date: date, store_settings: StoreSettings) -> dict[str, dict]:
+    """各時間枠ごとに「その時点でお店にいる予定の人数・組数」を返す。
+
+    席予約は seat_stay_minutes の間お席を使うものとして数える（例: 60分なら 11:00 の予約は
+    11:00 / 11:30 の枠の両方に計上）。
+    """
+    stay = max(1, int(store_settings.seat_stay_minutes or 60))
+    reservations = list(
+        Reservation.objects.filter(
+            date=target_date,
+            reservation_type="seat",
+            status__in=ACTIVE_RESERVATION_STATUSES,
+        ).values_list("time_slot", "guests", "seating_preference")
+    )
+    occupancy: dict[str, dict] = {}
+    for slot_time in generate_time_slots(store_settings):
+        t = _minutes(slot_time)
+        entry = {"seats": 0, "table": 0, "counter": 0, "groups": 0}
+        for start, guests, pref in reservations:
+            s0 = _minutes(start)
+            if s0 <= t < s0 + stay:
+                qty = int(guests or 0)
+                entry["seats"] += qty
+                entry["groups"] += 1
+                if pref == "table":
+                    entry["table"] += qty
+                elif pref == "counter":
+                    entry["counter"] += qty
+        occupancy[slot_time.strftime("%H:%M")] = entry
+    return occupancy
+
+
+def get_seat_slot_stats(target_date: date, store_settings: StoreSettings) -> dict[str, dict]:
+    """新しく予約を入れたときに滞在が重なる全時間枠のうち、最も混んでいる時点の利用状況を返す。
+
+    例: 60分滞在・30分間隔なら、11:00 の残席は 11:00 と 11:30 の混雑の大きい方で決まる。
+    """
+    stay = max(1, int(store_settings.seat_stay_minutes or 60))
+    occupancy = get_seat_occupancy(target_date, store_settings)
+    slots = generate_time_slots(store_settings)
+    result: dict[str, dict] = {}
+    for slot_time in slots:
+        start = _minutes(slot_time)
+        window = [
+            occupancy[s.strftime("%H:%M")]
+            for s in slots
+            if start <= _minutes(s) < start + stay
+        ]
+        result[slot_time.strftime("%H:%M")] = {
+            key: max(w[key] for w in window) for key in ("seats", "table", "counter", "groups")
+        }
+    return result
+
+
+def get_pickup_item_stats(target_date: date) -> dict[int, dict]:
+    used_rows = (
+        PickupItem.objects.filter(
+            reservation__date=target_date,
+            reservation__reservation_type="pickup",
+            reservation__status__in=ACTIVE_RESERVATION_STATUSES,
+        )
+        .values("menu_item_id")
+        .annotate(total_qty=Sum("quantity"))
+    )
+    used_map = {row["menu_item_id"]: int(row["total_qty"] or 0) for row in used_rows}
+
+    result: dict[int, dict] = {}
+    for menu in Menu.objects.filter(is_available=True, is_pickup_eligible=True):
+        used = used_map.get(menu.id, 0)
+        limit = menu.daily_pickup_limit
+        remaining = max(0, limit - used) if limit is not None else None
+        is_sold_out = bool(menu.is_sold_out or (remaining is not None and remaining <= 0))
+        result[menu.id] = {
+            "id": menu.id,
+            "title": menu.title,
+            "display_price": menu.display_price,
+            "used": used,
+            "limit": limit,
+            "remaining": remaining,
+            "is_sold_out": is_sold_out,
+        }
+    return result
+
+
+def get_day_availability(target_date: date, store_settings: StoreSettings) -> dict:
+    now = timezone.localtime()
+    today = now.date()
+    max_date = today + timedelta(days=int(store_settings.max_advance_days or 30))
+
+    if target_date < today:
+        return {
+            "date": target_date.isoformat(),
+            "is_open": False,
+            "closed_reason": "過去の日付は選択できません。",
+            "slots": [],
+            "pickup_items": [],
+        }
+    if target_date > max_date:
+        return {
+            "date": target_date.isoformat(),
+            "is_open": False,
+            "closed_reason": f"{store_settings.max_advance_days}日先以降の日付は選択できません。",
+            "slots": [],
+            "pickup_items": [],
+        }
+
+    closed, closed_reason = is_closed_date(target_date, store_settings)
+    if closed:
+        return {
+            "date": target_date.isoformat(),
+            "is_open": False,
+            "closed_reason": f"この日は{closed_reason}のためご予約を受け付けておりません。",
+            "slots": [],
+            "pickup_items": [],
+        }
+
+    cutoff_dt = now + timedelta(hours=int(store_settings.reservation_cutoff_hours or 0))
+    slot_stats = get_seat_slot_stats(target_date, store_settings)
+    tz = timezone.get_current_timezone()
+
+    slots = []
+    for slot_time in generate_time_slots(store_settings):
+        slot_str = slot_time.strftime("%H:%M")
+        slot_dt = timezone.make_aware(datetime.combine(target_date, slot_time), tz)
+        past_cutoff = slot_dt < cutoff_dt
+
+        stats = slot_stats.get(slot_str, {"seats": 0, "table": 0, "counter": 0, "groups": 0})
+        remaining_seats = max(0, int(store_settings.slot_max_seats) - stats["seats"])
+        group_full = bool(
+            store_settings.slot_max_groups and stats["groups"] >= store_settings.slot_max_groups
+        )
+        seat_available = (not past_cutoff) and remaining_seats > 0 and (not group_full)
+        pickup_available = not past_cutoff
+
+        reason = ""
+        if past_cutoff:
+            reason = "受付締切済み"
+        elif remaining_seats <= 0 or group_full:
+            reason = "満席"
+
+        slots.append(
+            {
+                "time": slot_str,
+                "seat_available": seat_available,
+                "pickup_available": pickup_available,
+                "remaining_seats": remaining_seats,
+                "remaining_table": max(0, int(store_settings.seat_table_count) - stats["table"]),
+                "remaining_counter": max(0, int(store_settings.seat_counter_count) - stats["counter"]),
+                "reason": reason,
+            }
+        )
+
+    pickup_items = list(get_pickup_item_stats(target_date).values())
+    return {
+        "date": target_date.isoformat(),
+        "is_open": True,
+        "closed_reason": "",
+        "slots": slots,
+        "pickup_items": pickup_items,
+    }
+
+
+def validate_and_create_reservation(
+    data: dict,
+    store_settings: StoreSettings,
+    request,
+) -> tuple[Reservation | None, dict[str, str], str]:
+    errors: dict[str, str] = {}
+
+    if not verify_honeypot(data):
+        return None, {"_form": "不正な送信が検出されました。"}, ""
+    if not check_rate_limit(request, "reservation", limit=10, window_seconds=600):
+        return None, {"_form": "短時間に連続した送信が行われました。しばらく時間を置いてからお試しください。"}, ""
+    if not verify_turnstile(str(data.get("cf_turnstile_response", "") or ""), get_client_ip(request)):
+        return None, {"_form": "認証チェックに失敗しました。ページを再読み込みしてお試しください。"}, ""
+
+    res_type = str(data.get("reservation_type", "seat")).strip()
+    if res_type not in {"seat", "pickup"}:
+        errors["reservation_type"] = "予約種別が正しくありません。"
+    elif res_type == "seat" and not store_settings.seat_reservation_enabled:
+        errors["_form"] = "現在、席予約のWeb受付を一時停止しております。"
+    elif res_type == "pickup" and not store_settings.pickup_reservation_enabled:
+        errors["_form"] = "現在、商品受け取り予約のWeb受付を一時停止しております。"
+
+    date_str = str(data.get("date", "")).strip()
+    time_str = str(data.get("time_slot", "")).strip()
+    name = str(data.get("name", "")).strip()
+    phone = str(data.get("phone", "")).strip()
+    email = str(data.get("email", "")).strip()
+    note = str(data.get("note", "")).strip()
+
+    parsed_date = None
+    if not date_str:
+        errors["date"] = "日付を選択してください。"
+    else:
+        try:
+            parsed_date = date.fromisoformat(date_str)
+        except ValueError:
+            errors["date"] = "日付の形式が正しくありません。"
+
+    parsed_time = None
+    if not time_str:
+        errors["time_slot"] = "時間を選択してください。"
+    else:
+        try:
+            parsed_time = datetime.strptime(time_str, "%H:%M").time()
+        except ValueError:
+            errors["time_slot"] = "時間の形式が正しくありません。"
+
+    if not name:
+        errors["name"] = "お名前を入力してください。"
+    elif len(name) > 80:
+        errors["name"] = "お名前は80文字以内で入力してください。"
+
+    if not phone:
+        errors["phone"] = "電話番号を入力してください。"
+    elif not PHONE_RE.match(phone):
+        errors["phone"] = "電話番号は数字・ハイフン等で8〜20文字以内で入力してください。"
+
+    email_required = (
+        store_settings.seat_email_required if res_type == "seat" else store_settings.pickup_email_required
+    )
+    if email_required and not email:
+        errors["email"] = "メールアドレスを入力してください。"
+    elif email and not EMAIL_RE.match(email):
+        errors["email"] = "有効なメールアドレス形式で入力してください。"
+
+    if len(note) > 1000:
+        errors["note"] = "備考は1000文字以内で入力してください。"
+
+    party_size = 1
+    seating_pref = "any"
+    requested_items: list[tuple[int, int]] = []
+
+    if res_type == "seat":
+        try:
+            party_size = int(data.get("guests", 1))
+        except (TypeError, ValueError):
+            party_size = 0
+        if party_size < 1 or party_size > store_settings.seat_total:
+            errors["guests"] = f"人数は1〜{store_settings.seat_total}名の範囲で指定してください。"
+        seating_pref = str(data.get("seating_preference", "any")).strip()
+        if seating_pref not in {"any", "table", "counter"}:
+            seating_pref = "any"
+
+    # 商品: 受け取り予約は1点以上必須、席予約は「ご注文希望」として任意
+    raw_items = data.get("items") or []
+    merged: dict[int, int] = {}
+    if isinstance(raw_items, list):
+        for item in raw_items:
+            try:
+                menu_id = int(item.get("menu_id"))
+                qty = int(item.get("quantity", 0))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if 0 < qty <= 99:
+                merged[menu_id] = merged.get(menu_id, 0) + qty
+    requested_items = list(merged.items())
+    if res_type == "pickup" and not requested_items:
+        errors["items"] = "受け取り希望の商品を1点以上選択してください。"
+
+    if errors:
+        return None, errors, ""
+
+    assert parsed_date is not None and parsed_time is not None
+
+    with transaction.atomic():
+        day_info = get_day_availability(parsed_date, store_settings)
+        if not day_info["is_open"]:
+            return None, {"date": day_info["closed_reason"]}, ""
+
+        slot_match = next((s for s in day_info["slots"] if s["time"] == parsed_time.strftime("%H:%M")), None)
+        if slot_match is None:
+            return None, {"time_slot": "営業時間外の時間は選択できません。"}, ""
+
+        selected_menus: list[tuple[Menu, int]] = []
+        if res_type == "seat":
+            if not slot_match["seat_available"]:
+                return None, {"time_slot": f"選択された時間帯は受付できません（{slot_match['reason']}）。"}, ""
+            if party_size > slot_match["remaining_seats"]:
+                return None, {
+                    "guests": f"この時間帯の残り受付可能人数は{slot_match['remaining_seats']}名までです。"
+                }, ""
+            if seating_pref == "table" and party_size > slot_match["remaining_table"]:
+                return None, {
+                    "seating_preference": f"この時間帯のテーブル席残数は{slot_match['remaining_table']}席です。"
+                }, ""
+            if seating_pref == "counter" and party_size > slot_match["remaining_counter"]:
+                return None, {
+                    "seating_preference": f"この時間帯のカウンター席残数は{slot_match['remaining_counter']}席です。"
+                }, ""
+            # 席予約のご注文希望は店舗側で在庫を確保するため、売り切れ・上限判定は行わない
+            for menu_id, qty in requested_items:
+                menu_obj = Menu.objects.filter(id=menu_id, is_available=True, is_pickup_eligible=True).first()
+                if not menu_obj:
+                    return None, {"items": "ご注文希望の中に現在受付対象外の商品が含まれています。"}, ""
+                selected_menus.append((menu_obj, qty))
+        else:
+            if not slot_match["pickup_available"]:
+                return None, {"time_slot": f"選択された時間帯は受付できません（{slot_match['reason']}）。"}, ""
+            pickup_stats = get_pickup_item_stats(parsed_date)
+            for menu_id, qty in requested_items:
+                menu_obj = Menu.objects.filter(
+                    id=menu_id,
+                    is_available=True,
+                    is_pickup_eligible=True,
+                ).first()
+                if not menu_obj:
+                    return None, {"items": "選択された商品の中に現在受付対象外の商品が含まれています。"}, ""
+                stat = pickup_stats.get(menu_id)
+                if not stat or stat["is_sold_out"]:
+                    return None, {"items": f"「{menu_obj.title}」は売り切れまたは本日の上限に達しています。"}, ""
+                if stat["remaining"] is not None and qty > stat["remaining"]:
+                    return None, {
+                        "items": f"「{menu_obj.title}」の本日の残り受付可能数は{stat['remaining']}点までです。"
+                    }, ""
+                selected_menus.append((menu_obj, qty))
+
+        initial_status = "received" if store_settings.require_store_confirmation else "confirmed"
+        reservation = Reservation.objects.create(
+            reservation_type=res_type,
+            date=parsed_date,
+            time_slot=parsed_time,
+            guests=party_size if res_type == "seat" else sum(q for _, q in selected_menus),
+            seating_preference=seating_pref,
+            name=name,
+            phone=phone,
+            email=email,
+            note=note,
+            status=initial_status,
+        )
+
+        items_summary_lines = []
+        if selected_menus:
+            for menu_obj, qty in selected_menus:
+                PickupItem.objects.create(
+                    reservation=reservation,
+                    menu_item=menu_obj,
+                    item_name_snapshot=menu_obj.title,
+                    unit_price_snapshot=menu_obj.price,
+                    quantity=qty,
+                )
+                price_label = f"{menu_obj.display_price}・税込" if menu_obj.price is not None else menu_obj.display_price
+                items_summary_lines.append(f"・{menu_obj.title} × {qty}（{price_label}）")
+
+    type_label = reservation.get_reservation_type_display()
+    detail_lines = [
+        f"予約番号: {reservation.booking_code}",
+        f"種別: {type_label}",
+        f"日時: {reservation.date:%Y-%m-%d} {reservation.time_slot:%H:%M}",
+        f"お名前: {reservation.name}",
+        f"電話番号: {reservation.phone}",
+        f"メール: {reservation.email or '未入力'}",
+    ]
+    if res_type == "seat":
+        detail_lines.append(f"人数: {reservation.guests}名（{reservation.get_seating_preference_display()}）")
+        if items_summary_lines:
+            detail_lines.append("ご注文希望:")
+            detail_lines.extend(items_summary_lines)
+        else:
+            detail_lines.append("ご注文希望: なし（席のみ）")
+    else:
+        detail_lines.append("受取商品:")
+        detail_lines.extend(items_summary_lines)
+    if reservation.note:
+        detail_lines.append(f"備考: {reservation.note}")
+
+    body_text = "\n".join(detail_lines)
+    subject = f"【{store_settings.store_name}】新しい{type_label}（{reservation.booking_code}）"
+    customer_body = (
+        f"{reservation.name} 様\n\n"
+        f"{store_settings.store_name} へご予約のお申し込みありがとうございます。\n"
+        f"以下の内容で受け付けいたしました。\n\n"
+        f"{body_text}\n\n"
+        f"{'※店舗での確認後にご予約確定となります。' if store_settings.require_store_confirmation else ''}\n"
+        f"{store_settings.cancel_guide}\n"
+    )
+
+    notif_status, notif_notice = dispatch_notification(
+        store_settings,
+        subject=subject,
+        body=body_text,
+        payload={
+            "event": "reservation",
+            "booking_code": reservation.booking_code,
+            "reservation_type": reservation.reservation_type,
+            "date": reservation.date.isoformat(),
+            "time_slot": reservation.time_slot.strftime("%H:%M"),
+            "guests": reservation.guests,
+            "name": reservation.name,
+            "phone": reservation.phone,
+            "email": reservation.email,
+            "note": reservation.note,
+            "items": items_summary_lines,
+        },
+        customer_email=reservation.email,
+        customer_subject=f"【{store_settings.store_name}】ご予約受付のお知らせ（{reservation.booking_code}）",
+        customer_body=customer_body,
+    )
+    reservation.notification_status = notif_status
+    reservation.save(update_fields=["notification_status"])
+
+    # 店舗の Google カレンダーに予定を登録（未設定なら何もしない。失敗しても受付は完了扱い）
+    from .google_calendar import safe_sync_reservation
+
+    safe_sync_reservation(reservation, store_settings)
+
+    return reservation, {}, notif_notice

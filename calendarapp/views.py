@@ -1,59 +1,90 @@
-from django.shortcuts import render, redirect
-from .models import Calendar, Reservation
-from .forms import ReservationForm
-import datetime
-import calendar
+import json
+from datetime import date, timedelta
+from django.http import JsonResponse
+from django.shortcuts import redirect
+from django.utils import timezone
+from django.views.decorators.http import require_GET, require_POST
+
+from sakapansite.models import StoreSettings
+from .services import (
+    get_closed_dates_in_range,
+    get_day_availability,
+    validate_and_create_reservation,
+)
+
 
 def calendar_view(request, year=None, month=None):
-    # 今日の日付を取得
-    today = datetime.date.today()
-    year = year or today.year
-    month = month or today.month
+    return redirect("/#reservation")
 
-    # 今日から30日後の日付を計算
-    thirty_days_later = today + datetime.timedelta(days=30)
 
-    # 月のカレンダーを取得
-    cal = calendar.Calendar(firstweekday=6)  # 日曜日を週の始まりとする
-    month_days = cal.monthdatescalendar(year, month)
-    
-    # 店舗の休日を取得
-    store_holidays = Calendar.objects.values_list('date', flat=True)
-    
-    # 前月と翌月を計算
-    prev_month = (month - 1) or 12
-    prev_year = year if month > 1 else year - 1
-    next_month = (month + 1) if month < 12 else 1
-    next_year = year if month < 12 else year + 1
-    
-    # 現在の月が今日の月か次の月かを確認
-    is_current_or_next_month =  (today.year == year and today.month == month - 1) or (today.year == prev_year and today.month == prev_month)
+@require_GET
+def availability_api(request):
+    store = StoreSettings.get_solo()
+    today = timezone.localdate()
+    date_str = request.GET.get("date", "").strip()
 
-    # 時間スロットを準備
-    time_slots = ["11:00", "11:30", "12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00", "15:30", "16:00", "16:30", "17:00"]
-    
-    # 予約フォームを作成
-    if request.method == "POST":
-        form = ReservationForm(request.POST)
-        if form.is_valid():
-            form.save()
-            return redirect('calendar_view_month', year=year, month=month)
+    if date_str:
+        try:
+            target_date = date.fromisoformat(date_str)
+        except ValueError:
+            return JsonResponse({"ok": False, "error": "日付の形式が正しくありません。"}, status=400)
     else:
-        form = ReservationForm()
+        target_date = today
 
-    context = {
-        'today': today,
-        'year': year,
-        'month': month,
-        'month_days': month_days,
-        'store_holidays': store_holidays,
-        'prev_month': prev_month,
-        'prev_year': prev_year,
-        'next_month': next_month,
-        'next_year': next_year,
-        'is_current_or_next_month': is_current_or_next_month,
-        'time_slots': time_slots,
-        'form': form,
-        'thirty_days_later': thirty_days_later,
-    }
-    return render(request, 'calendar.html', context)
+    max_date = today + timedelta(days=int(store.max_advance_days or 30))
+    day_info = get_day_availability(target_date, store)
+    closed_dates = get_closed_dates_in_range(store, today, max_date)
+
+    return JsonResponse(
+        {
+            "ok": True,
+            **day_info,
+            "closed_dates": closed_dates,
+            "require_store_confirmation": store.require_store_confirmation,
+        }
+    )
+
+
+@require_POST
+def reservation_submit_api(request):
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse(
+            {"ok": False, "errors": {"_form": "リクエスト形式が正しくありません。"}},
+            status=400,
+        )
+
+    store = StoreSettings.get_solo()
+    reservation, errors, notif_notice = validate_and_create_reservation(data, store, request)
+    if errors or reservation is None:
+        return JsonResponse({"ok": False, "errors": errors}, status=400)
+
+    items = [
+        {
+            "title": item.item_name_snapshot,
+            "quantity": item.quantity,
+            "unit_price": item.unit_price_snapshot,
+        }
+        for item in reservation.items.all()
+    ]
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "booking_code": reservation.booking_code,
+            "reservation_type": reservation.reservation_type,
+            "reservation_type_label": reservation.get_reservation_type_display(),
+            "date": reservation.date.isoformat(),
+            "time_slot": reservation.time_slot.strftime("%H:%M"),
+            "guests": reservation.guests,
+            "seating_preference_label": reservation.get_seating_preference_display(),
+            "status": reservation.status,
+            "status_label": reservation.get_status_display(),
+            "require_store_confirmation": store.require_store_confirmation,
+            "notification_status": reservation.notification_status,
+            "notice": notif_notice,
+            "items": items,
+        },
+        status=201,
+    )

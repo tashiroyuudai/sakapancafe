@@ -1,37 +1,358 @@
+from datetime import time
 from django.db import models
-from accounts.models import CustomUser
+from django.utils import timezone
+
 
 class Category(models.Model):
     category = models.CharField(
-        verbose_name= "カテゴリー",
-        max_length= 20,
+        verbose_name="カテゴリー",
+        max_length=40,
     )
+    sort_order = models.PositiveIntegerField(
+        verbose_name="表示順",
+        default=0,
+    )
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+        verbose_name = "メニューカテゴリー"
+        verbose_name_plural = "メニューカテゴリー"
+
     def __str__(self):
         return self.category
+
 
 class Menu(models.Model):
     title = models.CharField(
         verbose_name="商品名",
-        max_length = 20,
+        max_length=80,
     )
     image = models.ImageField(
-        verbose_name='商品画像',
+        verbose_name="商品画像",
         upload_to="image",
         null=True,
+        blank=True,
     )
     body = models.TextField(
-        verbose_name='商品説明',
+        verbose_name="商品説明",
+        blank=True,
     )
-
     price = models.IntegerField(
-        verbose_name='価格',
+        verbose_name="価格（円）",
+        null=True,
+        blank=True,
+        help_text="単一価格（例: 800）。サイズ別価格や未確定の場合は下の価格表示テキストも設定できます。",
     )
-    
+    price_text = models.CharField(
+        verbose_name="価格表示テキスト",
+        max_length=80,
+        blank=True,
+        help_text="例: S 1,100円 / L 1,300円、+200円、店舗にてご確認ください",
+    )
+    is_price_confirmed = models.BooleanField(
+        verbose_name="価格確認済み",
+        default=True,
+        help_text="未確認の場合はチェックを外すと確認中の案内が表示されます。",
+    )
     category = models.ForeignKey(
         Category,
-        verbose_name= 'カテゴリー',
+        verbose_name="カテゴリー",
         on_delete=models.CASCADE,
+        related_name="menus",
     )
-    
+    badge_text = models.CharField(
+        verbose_name="バッジ",
+        max_length=30,
+        blank=True,
+        help_text="例: 定番、おすすめ、自家製",
+    )
+    is_available = models.BooleanField(
+        verbose_name="公開する",
+        default=True,
+    )
+    is_sold_out = models.BooleanField(
+        verbose_name="売り切れ",
+        default=False,
+    )
+    is_pickup_eligible = models.BooleanField(
+        verbose_name="商品受け取り予約の対象にする",
+        default=True,
+    )
+    daily_pickup_limit = models.PositiveIntegerField(
+        verbose_name="1日の受取予約上限数",
+        null=True,
+        blank=True,
+        help_text="空欄の場合は上限を設けません。",
+    )
+    is_set_option = models.BooleanField(
+        verbose_name="セットメニューとして表示",
+        default=False,
+    )
+    sort_order = models.PositiveIntegerField(
+        verbose_name="表示順",
+        default=0,
+    )
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+        verbose_name = "メニュー"
+        verbose_name_plural = "メニュー"
+
     def __str__(self):
         return self.title
+
+    @property
+    def display_price(self) -> str:
+        if self.price_text:
+            return self.price_text
+        if self.price is not None:
+            return f"{self.price:,}円"
+        return "店頭にてご確認ください"
+
+    # 管理画面で画像未登録のときに使う、LP用の標準写真（static/assets/img/lp/）
+    # キーは sakapansite/lp_images.py の写真名（{name}-{幅}.webp で複数サイズあり）
+    FALLBACK_PHOTOS = {
+        "ヘルシーサンド": "healthy-sand-1",
+        "ハンバーグサンド": "hamburg-sand",
+        "コロッケサンド": "croquette-sand",
+        "ハムチーズサンド": "ham-cheese-sand",
+        "スペシャルハムチーズサンド": "special-ham-cheese-sand",
+        "たまご焼きサンド": "tamagoyaki-sand",
+        "たまごサンド": "egg-sand",
+        "ハンバーガー": "burger",
+        "ハニーチーズ": "honey-cheese",
+        "グァテマラコーヒー": "coffee",
+    }
+
+    @property
+    def fallback_photo(self) -> str:
+        """画像未アップロード時に使う標準写真の名前（なければ空文字）。"""
+        if self.image:
+            return ""
+        return self.FALLBACK_PHOTOS.get(self.title, "")
+
+    @property
+    def display_image_url(self) -> str:
+        """アップロード画像 → 商品名に対応する標準写真(幅800) → 空文字 の順で返す。"""
+        if self.image:
+            return self.image.url
+        if self.fallback_photo:
+            from django.templatetags.static import static
+
+            return static(f"assets/img/lp/{self.fallback_photo}-800.webp")
+        return ""
+
+
+class StoreSettings(models.Model):
+    NOTIFICATION_CHANNEL_CHOICES = [
+        ("demo", "デモ送信（本番通知先未設定・DB保存のみ）"),
+        ("email", "メール通知"),
+        ("webhook", "Webhook通知（Googleスプレッドシート / カレンダー / Slack等）"),
+        ("line", "LINE Messaging API通知"),
+        ("email_and_webhook", "メール ＋ Webhook通知"),
+    ]
+
+    # 基本情報
+    store_name = models.CharField("店名", max_length=60, default="さかぱん cafe")
+    tagline = models.CharField("キャッチコピー", max_length=120, default="父の味を、今のサンドイッチに。")
+    hero_description = models.TextField(
+        "ヒーロー紹介文",
+        default="山梨県甲府市・貢川の小さなサンドイッチカフェ。国産小麦と天然酵母を使った手作りパンで、ほっとする昼の時間をお届けします。",
+    )
+    story_title = models.CharField("紹介セクション見出し", max_length=120, default="父の「さかぱん」を、娘のサンドイッチで。")
+    story_body = models.TextField(
+        "店の紹介文",
+        default=(
+            "かつて甲府西高校のみなさんにも親しまれた、父のパン屋「さかぱん」。\n"
+            "そのあたたかな記憶と製法を受け継ぎながら、国産小麦・天然酵母の自家製全粒粉パンやふわふわの食パンに、"
+            "店主の手作り具材とアレンジを重ねたサンドイッチをお作りしています。\n"
+            "ランチにもお持ち帰りにも、日常のなかで気軽に立ち寄っていただける小さなお店です。"
+        ),
+    )
+    postal_code = models.CharField("郵便番号", max_length=20, default="400-0041")
+    address = models.CharField("住所", max_length=160, default="山梨県甲府市上石田4-1-32 南西プラザ 2F-1")
+    landmark = models.CharField("場所の目安", max_length=120, default="貢川の朗月堂さん隣、南西プラザ2階")
+    access_note = models.CharField("交通手段", max_length=120, default="甲府駅から2,306m")
+    phone = models.CharField("電話番号", max_length=30, blank=True, default="")
+    parking_info = models.CharField("駐車場", max_length=80, default="共用7台")
+    payment_info = models.CharField("お支払い方法", max_length=100, default="現金、PayPay（カード不可）")
+    smoking_info = models.CharField("喫煙", max_length=50, default="全席禁煙")
+    takeout_info = models.CharField("テイクアウト", max_length=50, default="可")
+    open_date_note = models.CharField("オープン情報", max_length=80, default="2024年10月16日オープン")
+    google_maps_embed_url = models.TextField(
+        "Googleマップ埋め込みURL",
+        default=(
+            "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d4584.8713924183385!"
+            "2d138.55241398949147!3d35.65252802389428!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!"
+            "3m3!1m2!1s0x601bf764f8ae44d9%3A0x20e3bab54d14ffb7!"
+            "2z44CSNDAwLTAwNDEg5bGx5qKo55yM55Sy5bqc5biC5LiK55-z55Sw77yU5LiB55uu77yR4oiS77yT77ySIOWNl-ilv-ODl-ODqeOCtg!"
+            "5e0!3m2!1sja!2sjp!4v1721826900413!5m2!1sja!2sjp"
+        ),
+    )
+    google_maps_link = models.URLField(
+        "Googleマップリンク（口コミ・経路案内用）",
+        blank=True,
+        default="https://www.google.com/maps/search/?api=1&query=%E3%81%95%E3%81%8B%E3%81%B1%E3%82%93+cafe+%E5%B1%B1%E6%A2%A8%E7%9C%8C%E7%94%B2%E5%BA%9C%E5%B8%82%E4%B8%8A%E7%9F%B3%E7%94%B04-1-32",
+    )
+
+    # 営業時間・休業日
+    open_time = models.TimeField("営業開始時間", default=time(11, 0))
+    close_time = models.TimeField("営業終了時間", default=time(17, 0))
+    closed_days_text = models.CharField("定休日表記", max_length=60, default="不定休")
+    regular_closed_weekdays = models.CharField(
+        "固定の休業曜日",
+        max_length=30,
+        blank=True,
+        default="",
+        help_text="月=0, 火=1, 水=2, 木=3, 金=4, 土=5, 日=6 をカンマ区切り（不定休のみの場合は空欄）",
+    )
+    temporary_closure_notice = models.TextField(
+        "臨時休業のお知らせ（年月入り）",
+        blank=True,
+        default="",
+        help_text="例: 2026年12月の臨時休業：現在予定されている臨時休業はInstagramと下記カレンダーにて随時更新しています。",
+    )
+    business_days_notice = models.TextField(
+        "営業日テキスト案内",
+        blank=True,
+        default="最新の営業日・翌日の営業可否はInstagramでもご案内しています。お出かけ前にあわせてご確認ください。",
+    )
+    price_notice = models.CharField(
+        "価格注記",
+        max_length=160,
+        default="※価格は変動する場合があります。一部メニューの正式価格は店頭にてご確認ください。",
+    )
+
+    # 席数・予約設定
+    seat_total = models.PositiveIntegerField("総席数", default=16)
+    seat_table_count = models.PositiveIntegerField("テーブル席数", default=12)
+    seat_counter_count = models.PositiveIntegerField("カウンター席数", default=4)
+    slot_interval_minutes = models.PositiveIntegerField("予約時間枠の間隔（分）", default=30)
+    slot_max_seats = models.PositiveIntegerField(
+        "同時に受け付ける席予約の上限（名）",
+        default=16,
+        help_text="滞在時間が重なるお客様の合計人数がこの人数を超える時間帯は「満席」として受付を止めます。"
+        "満席になる前に止めたい場合は総席数より少なめに設定してください（例: 14）。",
+    )
+    seat_stay_minutes = models.PositiveIntegerField(
+        "席予約の想定滞在時間（分）",
+        default=60,
+        help_text="例: 60 の場合、11:00 のご予約は 11:00〜11:59 の間お席を使用しているものとして計算します。",
+    )
+    slot_max_groups = models.PositiveIntegerField(
+        "時間帯ごとの組数上限",
+        null=True,
+        blank=True,
+        help_text="空欄の場合は人数上限のみで判定します。",
+    )
+    last_reservation_time = models.TimeField("最終予約受付枠", default=time(16, 30))
+    reservation_cutoff_hours = models.PositiveIntegerField("予約受付締切（来店・受取の何時間前まで）", default=2)
+    max_advance_days = models.PositiveIntegerField("予約可能日数（本日から何日先まで）", default=30)
+    seat_reservation_enabled = models.BooleanField("席予約を受け付ける", default=True)
+    pickup_reservation_enabled = models.BooleanField("商品受け取り予約を受け付ける", default=True)
+    seat_email_required = models.BooleanField("席予約でメールアドレスを必須にする", default=False)
+    pickup_email_required = models.BooleanField("商品受け取り予約でメールアドレスを必須にする", default=False)
+    require_store_confirmation = models.BooleanField(
+        "店舗確認後に予約確定とする",
+        default=True,
+        help_text="有効時は『店舗確認後に確定』の案内を表示し、仮受付（received）として保存します。",
+    )
+    cancel_guide = models.TextField(
+        "キャンセル案内",
+        default="キャンセルや人数・受取時間の変更は、お早めに店舗までご連絡をお願いいたします（お問い合わせフォームよりお知らせください）。",
+    )
+    privacy_policy_text = models.TextField(
+        "個人情報の利用目的",
+        default="ご入力いただいたお名前・ご連絡先等の個人情報は、ご予約の確認・ご連絡およびお問い合わせへの回答のみに使用し、目的外での利用や第三者への提供は行いません。",
+    )
+
+    # 通知設定
+    notification_channel = models.CharField(
+        "通知先チャネル",
+        max_length=30,
+        choices=NOTIFICATION_CHANNEL_CHOICES,
+        default="demo",
+    )
+    notification_email = models.EmailField("店舗通知先メールアドレス", blank=True, default="")
+    notification_webhook_url = models.URLField(
+        "Webhook URL（GAS / スプレッドシート / カレンダー / Slack等）",
+        blank=True,
+        default="",
+    )
+    line_channel_access_token = models.CharField("LINE Channel Access Token", max_length=255, blank=True, default="")
+    line_target_id = models.CharField("LINE 送信先ID（ユーザー/グループID）", max_length=120, blank=True, default="")
+    send_customer_auto_reply = models.BooleanField("お客様へ自動受付メールを送る（SMTP設定時）", default=False)
+
+    # SNS・口コミリンク
+    instagram_url = models.URLField("Instagram URL", blank=True, default="https://www.instagram.com/sakapan.cafe/")
+    x_url = models.URLField("X (旧Twitter) URL", blank=True, default="https://x.com/sakapanshimai/")
+    facebook_url = models.URLField(
+        "Facebook URL",
+        blank=True,
+        default="https://www.facebook.com/profile.php?id=100057076675668",
+    )
+    note_url = models.URLField("note URL", blank=True, default="https://note.com/sakapan_cafe")
+    tabelog_url = models.URLField(
+        "食べログ 店舗ページURL",
+        blank=True,
+        default="https://tabelog.com/yamanashi/A1901/A190101/19013836/",
+    )
+    tabelog_reviews_url = models.URLField(
+        "食べログ 口コミ一覧URL",
+        blank=True,
+        default="https://tabelog.com/yamanashi/A1901/A190101/19013836/dtlrvwlst/",
+    )
+    google_review_summary = models.CharField(
+        "Google口コミ表記（参考）",
+        max_length=80,
+        blank=True,
+        default="Google マップ 星4.4（9件の口コミ）",
+    )
+
+    class Meta:
+        verbose_name = "店舗設定・運用パラメータ"
+        verbose_name_plural = "店舗設定・運用パラメータ"
+
+    def __str__(self):
+        return f"{self.store_name} 設定"
+
+    @classmethod
+    def get_solo(cls) -> "StoreSettings":
+        obj = cls.objects.order_by("id").first()
+        if obj is None:
+            obj = cls.objects.create()
+        return obj
+
+    def get_closed_weekday_set(self) -> set[int]:
+        result: set[int] = set()
+        for part in self.regular_closed_weekdays.split(","):
+            part = part.strip()
+            if part.isdigit():
+                val = int(part)
+                if 0 <= val <= 6:
+                    result.add(val)
+        return result
+
+
+class ContactMessage(models.Model):
+    STATUS_CHOICES = [
+        ("received", "受付済み"),
+        ("replied", "返信済み"),
+        ("closed", "対応完了"),
+    ]
+
+    name = models.CharField("お名前", max_length=80)
+    email = models.EmailField("メールアドレス")
+    phone = models.CharField("電話番号（任意）", max_length=30, blank=True, default="")
+    message = models.TextField("お問い合わせ内容")
+    status = models.CharField("対応ステータス", max_length=20, choices=STATUS_CHOICES, default="received")
+    notification_status = models.CharField("通知結果", max_length=20, default="demo")
+    created_at = models.DateTimeField("受信日時", default=timezone.now)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "お問い合わせ"
+        verbose_name_plural = "お問い合わせ"
+
+    def __str__(self):
+        return f"{self.name} ({self.created_at:%Y-%m-%d %H:%M})"

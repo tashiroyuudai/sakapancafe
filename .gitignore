@@ -9,3 +9,5 @@ __pycache__
 db.sqlite3
 media
 tmp
+# Google サービスアカウントの鍵など秘密情報
+secrets/

@@ -5,7 +5,20 @@ from django.urls import reverse
 
 from .models import Category, ContactMessage, Menu, StoreSettings
 
+from django.test import override_settings
 
+# テストでは本物の Google カレンダー / Discord / Places API に送らない（.env の設定を無効化）
+NO_EXTERNAL = override_settings(
+    GOOGLE_CALENDAR_ID="",
+    GOOGLE_SERVICE_ACCOUNT_FILE="",
+    DISCORD_WEBHOOK_URL="",
+    GOOGLE_PLACES_API_KEY="",
+    GOOGLE_PLACE_ID="",
+)
+
+
+
+@NO_EXTERNAL
 class LpAndContactTests(TestCase):
     def setUp(self):
         cache.clear()

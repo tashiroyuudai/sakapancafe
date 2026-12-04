@@ -8,7 +8,20 @@ from django.utils import timezone
 from sakapansite.models import Category, Menu, StoreSettings
 from .models import Calendar, PickupItem, Reservation
 
+from django.test import override_settings
 
+# テストでは本物の Google カレンダー / Discord / Places API に送らない（.env の設定を無効化）
+NO_EXTERNAL = override_settings(
+    GOOGLE_CALENDAR_ID="",
+    GOOGLE_SERVICE_ACCOUNT_FILE="",
+    DISCORD_WEBHOOK_URL="",
+    GOOGLE_PLACES_API_KEY="",
+    GOOGLE_PLACE_ID="",
+)
+
+
+
+@NO_EXTERNAL
 class ReservationApiTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -138,6 +151,7 @@ class ReservationApiTests(TestCase):
         self.assertEqual(res_over.status_code, 400)
 
 
+@NO_EXTERNAL
 class SeatCapacityAndOrderTests(TestCase):
     """滞在時間を考慮した席の上限・席予約の注文希望・営業時間外の受取禁止・Discord通知。"""
 
@@ -223,6 +237,7 @@ class SeatCapacityAndOrderTests(TestCase):
         self.assertIn("ご注文希望: なし（席のみ）", payload["embeds"][0]["description"])
 
 
+@NO_EXTERNAL
 class GoogleHoursSyncTests(TestCase):
     def setUp(self):
         from datetime import date
@@ -276,6 +291,7 @@ class GoogleHoursSyncTests(TestCase):
         self.assertEqual(len(result.conflicts), 1)
 
 
+@NO_EXTERNAL
 class GoogleCalendarSyncTests(TestCase):
     """予約 → Google カレンダー連携（通信部分はモックで差し替え）。"""
 

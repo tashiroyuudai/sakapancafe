@@ -405,6 +405,7 @@ a:hover {
    ========================================================= */
 .hero {
   position: relative;
+  background: #05343c;
   min-height: min(88vh, 820px);
   display: flex;
   align-items: center;
@@ -423,8 +424,15 @@ a:hover {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 62% 50%;
+  object-position: 50% 62%;
   animation: hero-zoom 18s ease-out both;
+}
+
+/* PC: 左に文字用のティールの帯、写真は右寄せ（椅子が文字に隠れないように） */
+@media (min-width: 961px) {
+  .hero-photo {
+    left: 28%;
+  }
 }
 
 .hero::before {
@@ -433,7 +441,7 @@ a:hover {
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(100deg, rgba(5, 52, 60, 0.88) 0%, rgba(8, 92, 102, 0.62) 38%, rgba(8, 92, 102, 0.08) 68%, rgba(8, 92, 102, 0) 100%);
+    linear-gradient(90deg, rgba(5, 52, 60, 1) 0%, rgba(5, 52, 60, 1) 29%, rgba(5, 52, 60, 0.55) 40%, rgba(5, 52, 60, 0.12) 53%, rgba(5, 52, 60, 0) 65%);
 }
 
 @keyframes hero-zoom {
@@ -1844,6 +1852,23 @@ a:hover {
 }
 
 @media (max-width: 960px) {
+  /* タブレット・スマホ: 文字を下にまとめ、写真の上側（椅子）を見せる */
+  .hero {
+    align-items: flex-end;
+  }
+
+  .hero::before {
+    background: linear-gradient(180deg, rgba(5, 52, 60, 0.05) 0%, rgba(5, 52, 60, 0.35) 40%, rgba(5, 52, 60, 0.9) 100%);
+  }
+
+  .hero-photo img {
+    object-position: 30% 40%;
+  }
+
+  .hero-inner {
+    padding: 0 0 96px;
+  }
+
   .infobar-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1900,15 +1925,6 @@ a:hover {
 
   .hero {
     min-height: 86svh;
-    align-items: flex-end;
-  }
-
-  .hero::before {
-    background: linear-gradient(180deg, rgba(5, 52, 60, 0.05) 0%, rgba(5, 52, 60, 0.35) 40%, rgba(5, 52, 60, 0.9) 100%);
-  }
-
-  .hero-photo img {
-    object-position: 70% 50%;
   }
 
   .hero-inner {

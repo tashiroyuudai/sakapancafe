@@ -2,7 +2,7 @@
 {% load static lp_tags %}
 
 {% block extra_head %}
-  <link rel="preload" as="image" type="image/webp" imagesrcset="{% lp_srcset 'interior-2' %}" imagesizes="100vw" fetchpriority="high">
+  <link rel="preload" as="image" type="image/webp" imagesrcset="{% lp_srcset 'hero-seat' %}" imagesizes="100vw" fetchpriority="high">
   {% store_jsonld store %}
 {% endblock %}
 
@@ -10,7 +10,7 @@
 <!-- 1. ヒーロー -->
 <section class="hero" id="top">
   <div class="hero-photo">
-    {% lp_img 'interior-2' 'ターコイズの壁とグリーンの椅子が並ぶさかぱんcafeの店内' sizes='100vw' priority=True %}
+    {% lp_img 'hero-seat' 'ターコイズの腰壁とグリーンのベルベットチェアが並ぶさかぱんcafeの店内' sizes='100vw' priority=True %}
   </div>
   <div class="container">
     <div class="hero-inner">

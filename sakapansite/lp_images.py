@@ -4,6 +4,7 @@ static/assets/img/lp/{name}-{width}.webp が存在する。
 """
 
 LP_IMAGES = {
+    "hero-seat": {"widths": [768, 1280, 1920, 2560], "ratio": (4032, 3024)},
     "interior-2": {"widths": [768, 1280, 1920, 2560], "ratio": (4032, 3024)},
     "interior-1": {"widths": [480, 800, 1200, 1600], "ratio": (4032, 3024)},
     "entrance": {"widths": [480, 800, 1200, 1600], "ratio": (3024, 4032)},

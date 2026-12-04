@@ -1,5 +1,3 @@
 #!/usr/bin/with-contenv sh
-cp /etc/nginx/conf.d/$WORK_DIR.conf.temp /etc/nginx/conf.d/$WORK_DIR.conf
-sed -i -e "s/WEB_CONTAINER_NAME/$WEB_CONTAINER_NAME/g" /etc/nginx/conf.d/$WORK_DIR.conf
-sed -i -e "s/WEB_CONTAINER_PORT/$WEB_CONTAINER_PORT/g" /etc/nginx/conf.d/$WORK_DIR.conf
-sed -i -e "s/NGINX_WATCH_PORT/$NGINX_WATCH_PORT/g" /etc/nginx/conf.d/$WORK_DIR.conf
+# nginx 設定は nginx/conf.d/$WORK_DIR.conf を値記入済みのままマウントして使う（変換処理は不要）。
+echo "nginx conf: /etc/nginx/conf.d/$WORK_DIR.conf (web=$WEB_CONTAINER_NAME:$WEB_CONTAINER_PORT, listen=$NGINX_WATCH_PORT)"

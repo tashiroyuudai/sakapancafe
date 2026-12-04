@@ -1,4 +1,3 @@
-import json
 import re
 from datetime import timedelta
 from django.conf import settings
@@ -9,9 +8,10 @@ from django.views.generic import DetailView, ListView, TemplateView
 
 from calendarapp.models import Calendar
 from calendarapp.services import get_closed_dates_in_range, get_day_availability
-from .models import Category, ContactMessage, Menu, StoreSettings
-from .notifications import dispatch_notification
-from .security import check_rate_limit, get_client_ip, verify_honeypot, verify_turnstile
+from .models import Category, Menu, StoreSettings
+from .notifications import notify_staff
+from .sanitize import clean_line, clean_text, discord_escape
+from .security import check_rate_limit, get_client_ip, parse_json_body, verify_honeypot, verify_turnstile
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"^[0-9+\-()\s]{0,30}$")
@@ -68,9 +68,13 @@ class IndexView(TemplateView):
                 "today_iso": today.isoformat(),
                 "default_date_iso": default_date.isoformat(),
                 "max_date_iso": max_date.isoformat(),
-                "closed_dates_json": json.dumps(closed_dates, ensure_ascii=False),
-                "pickup_menus_json": json.dumps(
-                    [
+                # ページ内の <script> に直接埋め込まず、json_script で安全に渡す
+                "reservation_config": {
+                    "todayIso": today.isoformat(),
+                    "defaultDateIso": default_date.isoformat(),
+                    "maxDateIso": max_date.isoformat(),
+                    "closedDates": closed_dates,
+                    "pickupMenus": [
                         {
                             "id": m.id,
                             "title": m.title,
@@ -82,8 +86,11 @@ class IndexView(TemplateView):
                         }
                         for m in pickup_menus
                     ],
-                    ensure_ascii=False,
-                ),
+                    "seatEnabled": store.seat_reservation_enabled,
+                    "pickupEnabled": store.pickup_reservation_enabled,
+                    "seatEmailRequired": store.seat_email_required,
+                    "pickupEmailRequired": store.pickup_email_required,
+                },
                 "turnstile_site_key": getattr(settings, "TURNSTILE_SITE_KEY", ""),
             }
         )
@@ -117,6 +124,10 @@ class DetaView(DetailView):
     template_name = "post.html"
     model = Menu
 
+    def get_queryset(self):
+        # 非公開（提供停止中）のメニューは URL を直接入力しても表示しない
+        return Menu.objects.filter(is_available=True).select_related("category")
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["store"] = StoreSettings.get_solo()
@@ -125,9 +136,8 @@ class DetaView(DetailView):
 
 @require_POST
 def contact_submit_api(request):
-    try:
-        data = json.loads(request.body.decode("utf-8")) if request.content_type == "application/json" else request.POST.dict()
-    except (ValueError, UnicodeDecodeError):
+    data = parse_json_body(request)
+    if data is None:
         return JsonResponse({"ok": False, "errors": {"_form": "リクエスト形式が正しくありません。"}}, status=400)
 
     if not verify_honeypot(data):
@@ -145,10 +155,10 @@ def contact_submit_api(request):
             status=400,
         )
 
-    name = str(data.get("name", "")).strip()
-    email = str(data.get("email", "")).strip()
-    phone = str(data.get("phone", "")).strip()
-    message = str(data.get("message", "")).strip()
+    name = clean_line(data.get("name"), 80)
+    email = clean_line(data.get("email"), 254)
+    phone = clean_line(data.get("phone"), 30)
+    message = clean_text(data.get("message"), 2000)
 
     errors = {}
     if not name:
@@ -158,10 +168,10 @@ def contact_submit_api(request):
 
     if not email:
         errors["email"] = "メールアドレスを入力してください。"
-    elif not EMAIL_RE.match(email):
+    elif len(email) > 254 or not EMAIL_RE.match(email):
         errors["email"] = "有効なメールアドレスを入力してください。"
 
-    if phone and not PHONE_RE.match(phone):
+    if phone and (len(phone) > 30 or not PHONE_RE.match(phone)):
         errors["phone"] = "電話番号の形式が正しくありません。"
 
     if not message:
@@ -172,53 +182,32 @@ def contact_submit_api(request):
     if errors:
         return JsonResponse({"ok": False, "errors": errors}, status=400)
 
+    # お問い合わせは DB に保存せず、管理者 Discord にだけ届ける
     store = StoreSettings.get_solo()
-    contact = ContactMessage.objects.create(
-        name=name,
-        email=email,
-        phone=phone,
-        message=message,
-    )
+    esc = discord_escape
+    lines = [
+        f"お名前: {esc(name)} 様",
+        f"メールアドレス: {esc(email)}",
+        f"電話番号: {esc(phone) or '未入力'}",
+        f"受信日時: {timezone.localtime():%Y-%m-%d %H:%M}",
+        "",
+        "お問い合わせ内容（お客様の入力）:",
+    ]
+    lines.extend(f"> {esc(line)}" for line in message.split("\n"))
 
-    body_text = (
-        f"お名前: {name}\n"
-        f"メールアドレス: {email}\n"
-        f"電話番号: {phone or '未入力'}\n"
-        f"受信日時: {timezone.localtime(contact.created_at):%Y-%m-%d %H:%M}\n\n"
-        f"お問い合わせ内容:\n{message}"
-    )
-    customer_body = (
-        f"{name} 様\n\n"
-        f"{store.store_name} へお問い合わせいただきありがとうございます。\n"
-        f"以下の内容でお問い合わせを受け付けました。店舗確認のうえ順次ご返信いたします。\n\n"
-        f"{body_text}\n"
-    )
+    notif_status = notify_staff(f"【{store.store_name}】新しいお問い合わせ", "\n".join(lines), event="contact")
+    if notif_status == "failed":
+        return JsonResponse(
+            {"ok": False, "errors": {"_form": "通信エラーのため送信できませんでした。時間をおいて再度お試しください。"}},
+            status=503,
+        )
 
-    notif_status, notif_notice = dispatch_notification(
-        store,
-        subject=f"【{store.store_name}】新しいお問い合わせ（{name}様）",
-        body=body_text,
-        payload={
-            "event": "contact",
-            "id": contact.id,
-            "name": name,
-            "email": email,
-            "phone": phone,
-            "message": message,
-        },
-        customer_email=email,
-        customer_subject=f"【{store.store_name}】お問い合わせ受付のお知らせ",
-        customer_body=customer_body,
-    )
-    contact.notification_status = notif_status
-    contact.save(update_fields=["notification_status"])
-
+    demo = notif_status == "disabled"
     return JsonResponse(
         {
             "ok": True,
-            "contact_id": contact.id,
-            "notification_status": notif_status,
-            "notice": notif_notice,
+            "notification_status": "demo" if demo else "sent",
+            "notice": "現在は通知先が未設定のため、店舗への通知は行われていません（テスト環境）。" if demo else "",
         },
         status=201,
     )

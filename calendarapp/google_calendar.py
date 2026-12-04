@@ -57,13 +57,38 @@ def event_title(reservation) -> str:
     return TITLE_SEAT_WITH_ORDER if reservation.items.exists() else TITLE_SEAT_ONLY
 
 
-def event_description(reservation) -> str:
+# この見出しより下は「お客様情報」。DB には保存していないため、予定を更新するときは
+# Google カレンダー上の既存の説明欄からこの部分を引き継ぐ。
+CUSTOMER_MARKER = "――― お客様情報 ―――"
+CUSTOMER_MISSING = "（お客様情報はこの予定に記録がありません。Discord の受付通知をご確認ください）"
+
+
+def customer_block(customer: dict | None) -> str:
+    """お客様情報の部分（受付時にだけ作られる。値はカレンダー向けに無害化済みで渡す）。"""
+    if not customer:
+        return CUSTOMER_MISSING
+    from sakapansite.sanitize import calendar_escape as esc
+
+    lines = [
+        f"お名前: {esc(customer.get('name'))} 様",
+        f"電話番号: {esc(customer.get('phone'))}",
+        f"メール: {esc(customer.get('email')) or '未入力'}",
+    ]
+    if customer.get("note"):
+        lines += ["備考:", esc(customer["note"])]
+    return "\n".join(lines)
+
+
+def extract_customer_block(description: str) -> str:
+    if description and CUSTOMER_MARKER in description:
+        return description.split(CUSTOMER_MARKER, 1)[1].strip("\n") or CUSTOMER_MISSING
+    return CUSTOMER_MISSING
+
+
+def event_description(reservation, customer_text: str = CUSTOMER_MISSING) -> str:
     lines = [
         f"予約番号: {reservation.booking_code}",
         f"ステータス: {reservation.get_status_display()}",
-        f"お名前: {reservation.name} 様",
-        f"電話番号: {reservation.phone}",
-        f"メール: {reservation.email or '未入力'}",
     ]
     items = list(reservation.items.all())
     if reservation.reservation_type == "seat":
@@ -81,13 +106,11 @@ def event_description(reservation) -> str:
             lines.append(f"・{item.item_name_snapshot} × {item.quantity}")
     if total:
         lines.append(f"参考合計: {total:,}円（税込）")
-    if reservation.note:
-        lines += ["", f"備考: {reservation.note}"]
-    lines += ["", f"受付日時: {timezone.localtime(reservation.created_at):%Y-%m-%d %H:%M}"]
+    lines += [f"受付日時: {timezone.localtime(reservation.created_at):%Y-%m-%d %H:%M}", "", CUSTOMER_MARKER, customer_text]
     return "\n".join(lines)
 
 
-def build_event(reservation, store) -> dict:
+def build_event(reservation, store, customer_text: str = CUSTOMER_MISSING) -> dict:
     tz = timezone.get_current_timezone()
     start = timezone.make_aware(datetime.combine(reservation.date, reservation.time_slot), tz)
     if reservation.reservation_type == "seat":
@@ -98,7 +121,7 @@ def build_event(reservation, store) -> dict:
     tz_name = str(tz)
     return {
         "summary": event_title(reservation),
-        "description": event_description(reservation),
+        "description": event_description(reservation, customer_text),
         "start": {"dateTime": start.isoformat(), "timeZone": tz_name},
         "end": {"dateTime": end.isoformat(), "timeZone": tz_name},
         # 予約番号で後から特定できるようにしておく
@@ -106,9 +129,10 @@ def build_event(reservation, store) -> dict:
     }
 
 
-def sync_reservation(reservation, store=None) -> str:
+def sync_reservation(reservation, store=None, customer: dict | None = None) -> str:
     """予約の状態に合わせて Google カレンダーの予定を作成・更新・削除する。
 
+    customer: 受付直後だけ渡されるお客様情報（DB には無いので、更新時は既存の予定から引き継ぐ）。
     戻り値: "created" / "updated" / "deleted" / "skipped"
     失敗時は例外を送出する（呼び出し側で記録・通知する）。
     """
@@ -130,38 +154,45 @@ def sync_reservation(reservation, store=None) -> str:
         reservation.google_event_id = ""
         return "deleted"
 
-    body = build_event(reservation, store)
+    customer_text = customer_block(customer) if customer else CUSTOMER_MISSING
     if reservation.google_event_id:
-        res = session.put(_events_url(reservation.google_event_id), json=body, timeout=10)
-        if res.status_code not in (404, 410):
+        current = session.get(_events_url(reservation.google_event_id), timeout=10)
+        if current.status_code not in (404, 410):
+            current.raise_for_status()
+            if not customer:
+                customer_text = extract_customer_block(current.json().get("description", ""))
+            body = build_event(reservation, store, customer_text)
+            res = session.put(_events_url(reservation.google_event_id), json=body, timeout=10)
             res.raise_for_status()
             return "updated"
         # カレンダー側で予定が削除されていた場合は作り直す
+    body = build_event(reservation, store, customer_text)
     res = session.post(_events_url(), json=body, timeout=10)
     res.raise_for_status()
-    event_id = res.json()["id"]
+    event_id = str(res.json()["id"])
     type(reservation).objects.filter(pk=reservation.pk).update(google_event_id=event_id)
     reservation.google_event_id = event_id
     return "created"
 
 
-def safe_sync_reservation(reservation, store=None) -> str:
+def safe_sync_reservation(reservation, store=None, customer: dict | None = None) -> str:
     """予約受付や管理画面の保存を止めないよう、失敗してもログと Discord 通知にとどめる。"""
     try:
-        return sync_reservation(reservation, store)
+        return sync_reservation(reservation, store, customer)
     except Exception as exc:
-        logger.exception("Google Calendar sync failed for %s: %s", reservation.booking_code, exc)
+        # ログにはお客様情報を書かない（予約番号と例外の種類のみ）
+        logger.error("Google Calendar sync failed for %s: %s", reservation.booking_code, type(exc).__name__)
         try:
             from sakapansite.notifications import send_discord
 
             send_discord(
                 "Googleカレンダーへの予約登録に失敗しました（要確認）",
                 f"予約番号: {reservation.booking_code}\n"
-                f"日時: {reservation.date:%Y-%m-%d} {reservation.time_slot:%H:%M}\n"
-                f"お名前: {reservation.name} 様\n\n"
+                f"日時: {reservation.date:%Y-%m-%d} {reservation.time_slot:%H:%M}\n\n"
+                "お客様情報は直前の受付通知をご確認ください。"
                 "管理画面で予約を開いて保存し直すと、再登録を試みます。",
                 event="alert",
             )
         except Exception:
-            logger.exception("Discord alert for calendar failure also failed")
+            logger.error("Discord alert for calendar failure also failed")
         return "failed"

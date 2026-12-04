@@ -225,14 +225,14 @@ class SeatCapacityAndOrderTests(TestCase):
         from unittest import mock
         from django.test import override_settings
 
-        with override_settings(DISCORD_WEBHOOK_URL="https://discord.example/api/webhooks/1/x"), mock.patch(
+        with override_settings(DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/1/x"), mock.patch(
             "sakapansite.notifications._post_json"
         ) as post_json:
             res = self.post(note="@everyone テスト")
         self.assertEqual(res.status_code, 201)
         self.assertEqual(res.json()["notification_status"], "sent")
         url, payload = post_json.call_args.args
-        self.assertEqual(url, "https://discord.example/api/webhooks/1/x")
+        self.assertEqual(url, "https://discord.com/api/webhooks/1/x")
         self.assertEqual(payload["allowed_mentions"], {"parse": []})
         self.assertIn("ご注文希望: なし（席のみ）", payload["embeds"][0]["description"])
 
@@ -280,7 +280,7 @@ class GoogleHoursSyncTests(TestCase):
         Calendar.objects.create(date=manual_day, reason="手動の休業", source="manual")
         stale = Calendar.objects.create(date=self.today + timedelta(days=3), reason="臨時休業", source="google")
         friday = self.today + timedelta(days=4)
-        Reservation.objects.create(date=friday, time_slot=time(12, 0), name="予約 済子", phone="09000000000")
+        Reservation.objects.create(date=friday, time_slot=time(12, 0))
 
         result = apply_closed_dates({manual_day: "臨時休業", friday: "臨時休業"}, self.today, 14)
 
@@ -311,6 +311,7 @@ class GoogleCalendarSyncTests(TestCase):
         self.session.post.return_value.status_code = 200
         self.session.post.return_value.json.return_value = {"id": "evt123"}
         self.session.put.return_value.status_code = 200
+        self.session.get.return_value.status_code = 200
         self.session.delete.return_value.status_code = 204
         patcher_session = mock.patch("calendarapp.google_calendar._session", return_value=self.session)
         patcher_session.start()
@@ -349,7 +350,8 @@ class GoogleCalendarSyncTests(TestCase):
         self.assertTrue(event["end"]["dateTime"].startswith(f"{self.day.isoformat()}T12:30:00"))
         self.assertEqual(event["start"]["timeZone"], "Asia/Tokyo")
         self.assertIn("ご注文希望: なし（席のみ）", event["description"])
-        self.assertIn("備考: 窓際希望", event["description"])
+        self.assertIn("お名前: 甲府 花子 様", event["description"])
+        self.assertIn("備考:\n窓際希望", event["description"])
         self.assertEqual(Reservation.objects.get().google_event_id, "evt123")
 
     def test_seat_with_order_event(self):
@@ -378,7 +380,19 @@ class GoogleCalendarSyncTests(TestCase):
         self.assertEqual(Reservation.objects.get().google_event_id, "")
 
     def test_calendar_failure_does_not_block_reservation(self):
+        # カレンダーが失敗しても Discord に届いていれば受付は完了
+        from unittest import mock
+
         self.session.post.side_effect = RuntimeError("network down")
-        res = self.post()
+        with override_settings(DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/1/x"), mock.patch(
+            "sakapansite.notifications._post_json"
+        ):
+            res = self.post()
         self.assertEqual(res.status_code, 201)
         self.assertEqual(Reservation.objects.get().google_event_id, "")
+
+    def test_both_channels_failing_rejects_reservation(self):
+        self.session.post.side_effect = RuntimeError("network down")
+        res = self.post()  # Discord 未設定 + カレンダー失敗 = お客様情報がどこにも届かない
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(Reservation.objects.count(), 0)

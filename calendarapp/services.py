@@ -5,7 +5,8 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from sakapansite.models import Menu, StoreSettings
-from sakapansite.notifications import dispatch_notification
+from sakapansite.notifications import discord_enabled, notify_staff
+from sakapansite.sanitize import clean_line, clean_text, discord_escape
 from sakapansite.security import (
     check_rate_limit,
     get_client_ip,
@@ -249,12 +250,13 @@ def validate_and_create_reservation(
     elif res_type == "pickup" and not store_settings.pickup_reservation_enabled:
         errors["_form"] = "現在、商品受け取り予約のWeb受付を一時停止しております。"
 
-    date_str = str(data.get("date", "")).strip()
-    time_str = str(data.get("time_slot", "")).strip()
-    name = str(data.get("name", "")).strip()
-    phone = str(data.get("phone", "")).strip()
-    email = str(data.get("email", "")).strip()
-    note = str(data.get("note", "")).strip()
+    date_str = str(data.get("date", "")).strip()[:10]
+    time_str = str(data.get("time_slot", "")).strip()[:5]
+    # お客様情報は整形・無害化してから使い、DB には保存しない
+    name = clean_line(data.get("name"), 80)
+    phone = clean_line(data.get("phone"), 20)
+    email = clean_line(data.get("email"), 254)
+    note = clean_text(data.get("note"), 1000)
 
     parsed_date = None
     if not date_str:
@@ -289,7 +291,7 @@ def validate_and_create_reservation(
     )
     if email_required and not email:
         errors["email"] = "メールアドレスを入力してください。"
-    elif email and not EMAIL_RE.match(email):
+    elif email and (len(email) > 254 or not EMAIL_RE.match(email)):
         errors["email"] = "有効なメールアドレス形式で入力してください。"
 
     if len(note) > 1000:
@@ -314,7 +316,7 @@ def validate_and_create_reservation(
     raw_items = data.get("items") or []
     merged: dict[int, int] = {}
     if isinstance(raw_items, list):
-        for item in raw_items:
+        for item in raw_items[:50]:
             try:
                 menu_id = int(item.get("menu_id"))
                 qty = int(item.get("quantity", 0))
@@ -332,6 +334,8 @@ def validate_and_create_reservation(
     assert parsed_date is not None and parsed_time is not None
 
     with transaction.atomic():
+        # 同時に送信された予約で席数を超えないよう、受付処理を1件ずつ順番に行う
+        StoreSettings.objects.select_for_update().filter(pk=store_settings.pk).first()
         day_info = get_day_availability(parsed_date, store_settings)
         if not day_info["is_open"]:
             return None, {"date": day_info["closed_reason"]}, ""
@@ -390,10 +394,6 @@ def validate_and_create_reservation(
             time_slot=parsed_time,
             guests=party_size if res_type == "seat" else sum(q for _, q in selected_menus),
             seating_preference=seating_pref,
-            name=name,
-            phone=phone,
-            email=email,
-            note=note,
             status=initial_status,
         )
 
@@ -411,13 +411,14 @@ def validate_and_create_reservation(
                 items_summary_lines.append(f"・{menu_obj.title} × {qty}（{price_label}）")
 
     type_label = reservation.get_reservation_type_display()
+    esc = discord_escape
     detail_lines = [
         f"予約番号: {reservation.booking_code}",
         f"種別: {type_label}",
         f"日時: {reservation.date:%Y-%m-%d} {reservation.time_slot:%H:%M}",
-        f"お名前: {reservation.name}",
-        f"電話番号: {reservation.phone}",
-        f"メール: {reservation.email or '未入力'}",
+        f"お名前: {esc(name)} 様",
+        f"電話番号: {esc(phone)}",
+        f"メール: {esc(email) or '未入力'}",
     ]
     if res_type == "seat":
         detail_lines.append(f"人数: {reservation.guests}名（{reservation.get_seating_preference_display()}）")
@@ -429,47 +430,32 @@ def validate_and_create_reservation(
     else:
         detail_lines.append("受取商品:")
         detail_lines.extend(items_summary_lines)
-    if reservation.note:
-        detail_lines.append(f"備考: {reservation.note}")
+    if note:
+        # 備考は自由入力なので引用ブロックにして、店舗側の文面と区別できるようにする
+        detail_lines.append("備考（お客様の入力）:")
+        detail_lines.extend(f"> {esc(line)}" for line in note.split("\n"))
 
-    body_text = "\n".join(detail_lines)
     subject = f"【{store_settings.store_name}】新しい{type_label}（{reservation.booking_code}）"
-    customer_body = (
-        f"{reservation.name} 様\n\n"
-        f"{store_settings.store_name} へご予約のお申し込みありがとうございます。\n"
-        f"以下の内容で受け付けいたしました。\n\n"
-        f"{body_text}\n\n"
-        f"{'※店舗での確認後にご予約確定となります。' if store_settings.require_store_confirmation else ''}\n"
-        f"{store_settings.cancel_guide}\n"
-    )
+    notif_status = notify_staff(subject, "\n".join(detail_lines), event="reservation")
 
-    notif_status, notif_notice = dispatch_notification(
-        store_settings,
-        subject=subject,
-        body=body_text,
-        payload={
-            "event": "reservation",
-            "booking_code": reservation.booking_code,
-            "reservation_type": reservation.reservation_type,
-            "date": reservation.date.isoformat(),
-            "time_slot": reservation.time_slot.strftime("%H:%M"),
-            "guests": reservation.guests,
-            "name": reservation.name,
-            "phone": reservation.phone,
-            "email": reservation.email,
-            "note": reservation.note,
-            "items": items_summary_lines,
-        },
-        customer_email=reservation.email,
-        customer_subject=f"【{store_settings.store_name}】ご予約受付のお知らせ（{reservation.booking_code}）",
-        customer_body=customer_body,
-    )
-    reservation.notification_status = notif_status
+    # 店舗の Google カレンダーに予定を登録（お客様情報は予定の説明欄にだけ残る）
+    from .google_calendar import is_enabled as calendar_enabled, safe_sync_reservation
+
+    customer = {"name": name, "phone": phone, "email": email, "note": note}
+    calendar_status = safe_sync_reservation(reservation, store_settings, customer)
+    del customer
+
+    delivered = notif_status == "sent" or calendar_status == "created"
+    configured = discord_enabled() or calendar_enabled()
+    if configured and not delivered:
+        # お客様情報がどこにも届かなかった予約は、連絡が取れず席だけ埋まってしまうので取り消す
+        reservation.delete()
+        return None, {
+            "_form": "通信エラーのため予約を受け付けられませんでした。お手数ですが、時間をおいて再度お試しください。"
+        }, ""
+
+    reservation.notification_status = notif_status if notif_status != "disabled" else "demo"
     reservation.save(update_fields=["notification_status"])
-
-    # 店舗の Google カレンダーに予定を登録（未設定なら何もしない。失敗しても受付は完了扱い）
-    from .google_calendar import safe_sync_reservation
-
-    safe_sync_reservation(reservation, store_settings)
-
-    return reservation, {}, notif_notice
+    if not configured:
+        return reservation, {}, "現在は通知先が未設定のため、店舗への通知は行われていません（テスト環境）。"
+    return reservation, {}, "店舗へ通知を送信しました。"

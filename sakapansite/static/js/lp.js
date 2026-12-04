@@ -83,7 +83,16 @@
   // Reservation module
   const resRoot = document.getElementById("reservationApp");
   if (resRoot) {
-    const cfg = window.SAKAPAN_RESERVATION || {};
+    // 設定は <script type="application/json">（json_script）から読む。実行されないデータなので安全
+    let cfg = {};
+    const cfgEl = document.getElementById("sakapanReservationConfig");
+    if (cfgEl) {
+      try {
+        cfg = JSON.parse(cfgEl.textContent) || {};
+      } catch (err) {
+        cfg = {};
+      }
+    }
     const closedMap = {};
     (cfg.closedDates || []).forEach(function (item) {
       closedMap[item.date] = item.reason || "休業日";

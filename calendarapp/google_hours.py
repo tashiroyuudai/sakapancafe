@@ -194,7 +194,7 @@ def _notify_conflicts(store, conflicts: list[Reservation]) -> None:
     for r in conflicts:
         lines.append(
             f"・{r.date:%m/%d} {r.time_slot:%H:%M} {r.get_reservation_type_display()} "
-            f"{r.name} 様（{r.booking_code}）"
+            f"{r.guests}名（{r.booking_code}）※お名前・連絡先はGoogleカレンダーの予定をご確認ください"
         )
     try:
         send_discord(f"【{store.store_name}】休業日に予約があります（要対応）", "\n".join(lines), event="alert")

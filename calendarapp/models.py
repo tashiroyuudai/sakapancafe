@@ -6,7 +6,7 @@ from accounts.models import CustomUser
 
 def _generate_booking_code() -> str:
     stamp = timezone.localdate().strftime("%y%m%d")
-    suffix = uuid.uuid4().hex[:5].upper()
+    suffix = uuid.uuid4().hex[:8].upper()
     return f"SKP-{stamp}-{suffix}"
 
 
@@ -83,10 +83,8 @@ class Reservation(models.Model):
         choices=SEATING_PREFERENCE_CHOICES,
         default="any",
     )
-    name = models.CharField(verbose_name="お名前", max_length=80, default="")
-    phone = models.CharField(verbose_name="電話番号", max_length=30, default="")
-    email = models.EmailField(verbose_name="メールアドレス", blank=True, default="")
-    note = models.TextField(verbose_name="備考", blank=True, default="")
+    # お名前・電話番号・メール・備考などのお客様情報は DB に保存しない。
+    # 受付時に Discord 通知と Google カレンダーの予定（説明欄）へだけ書き込む。
     status = models.CharField(
         verbose_name="ステータス",
         max_length=16,
@@ -114,12 +112,15 @@ class Reservation(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.booking_code:
-            self.booking_code = _generate_booking_code()
+            code = _generate_booking_code()
+            while Reservation.objects.filter(booking_code=code).exists():
+                code = _generate_booking_code()
+            self.booking_code = code
         super().save(*args, **kwargs)
 
     def __str__(self):
         type_label = self.get_reservation_type_display()
-        return f"[{self.booking_code}] {type_label} {self.date} {self.time_slot:%H:%M} {self.name}"
+        return f"[{self.booking_code}] {type_label} {self.date} {self.time_slot:%H:%M}"
 
 
 class PickupItem(models.Model):

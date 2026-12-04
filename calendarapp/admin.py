@@ -25,15 +25,13 @@ class ReservationAdmin(admin.ModelAdmin):
         "date",
         "time_slot",
         "guests",
-        "name",
-        "phone",
         "status",
         "notification_status",
         "created_at",
     )
     list_filter = ("reservation_type", "status", "date", "notification_status")
     list_editable = ("status",)
-    search_fields = ("booking_code", "name", "phone", "email", "note")
+    search_fields = ("booking_code",)
     readonly_fields = ("booking_code", "created_at", "notification_status", "google_event_id")
     inlines = [PickupItemInline]
     ordering = ("-date", "time_slot", "-created_at")

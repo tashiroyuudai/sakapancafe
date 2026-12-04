@@ -1,9 +1,9 @@
 from django.contrib import admin
-from .models import Category, ContactMessage, Menu, StoreSettings
+from .models import Category, Menu, StoreSettings
 
 admin.site.site_header = "さかぱん cafe 管理画面"
 admin.site.site_title = "さかぱん cafe 管理"
-admin.site.index_title = "店舗情報・メニュー・予約・お問い合わせ管理"
+admin.site.index_title = "店舗情報・メニュー・予約管理"
 
 
 @admin.register(Category)
@@ -106,19 +106,6 @@ class StoreSettingsAdmin(admin.ModelAdmin):
             },
         ),
         (
-            "通知設定（予約・お問い合わせ）",
-            {
-                "fields": (
-                    "notification_channel",
-                    "notification_email",
-                    "notification_webhook_url",
-                    "line_channel_access_token",
-                    "line_target_id",
-                    "send_customer_auto_reply",
-                )
-            },
-        ),
-        (
             "SNS・口コミリンク",
             {
                 "fields": (
@@ -138,12 +125,3 @@ class StoreSettingsAdmin(admin.ModelAdmin):
         if StoreSettings.objects.exists():
             return False
         return super().has_add_permission(request)
-
-
-@admin.register(ContactMessage)
-class ContactMessageAdmin(admin.ModelAdmin):
-    list_display = ("created_at", "name", "email", "phone", "status", "notification_status")
-    list_filter = ("status", "notification_status", "created_at")
-    list_editable = ("status",)
-    search_fields = ("name", "email", "phone", "message")
-    readonly_fields = ("created_at", "notification_status")

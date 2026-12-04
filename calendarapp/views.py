@@ -1,11 +1,10 @@
-import json
 from datetime import date, timedelta
 from django.http import JsonResponse
-from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from sakapansite.models import StoreSettings
+from sakapansite.security import parse_json_body
 from .services import (
     get_closed_dates_in_range,
     get_day_availability,
@@ -13,15 +12,11 @@ from .services import (
 )
 
 
-def calendar_view(request, year=None, month=None):
-    return redirect("/#reservation")
-
-
 @require_GET
 def availability_api(request):
     store = StoreSettings.get_solo()
     today = timezone.localdate()
-    date_str = request.GET.get("date", "").strip()
+    date_str = request.GET.get("date", "").strip()[:10]
 
     if date_str:
         try:
@@ -47,9 +42,8 @@ def availability_api(request):
 
 @require_POST
 def reservation_submit_api(request):
-    try:
-        data = json.loads(request.body.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    data = parse_json_body(request)
+    if data is None:
         return JsonResponse(
             {"ok": False, "errors": {"_form": "リクエスト形式が正しくありません。"}},
             status=400,
@@ -69,6 +63,7 @@ def reservation_submit_api(request):
         for item in reservation.items.all()
     ]
 
+    # お客様に返すのは予約内容の確認に必要な最小限のみ（お名前・連絡先は返さない）
     return JsonResponse(
         {
             "ok": True,

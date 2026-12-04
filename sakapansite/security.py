@@ -6,27 +6,27 @@ from django.core.cache import cache
 
 
 def get_client_ip(request) -> str:
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "unknown")
+    """接続元 IP。
+
+    X-Forwarded-For はお客様側で自由に書き換えられるため使わない。
+    本番では nginx（real_ip モジュール）が、手前のプロキシ（https-portal）が付けた
+    X-Real-IP から本当の接続元を REMOTE_ADDR に設定している。
+    """
+    return request.META.get("REMOTE_ADDR", "") or "unknown"
 
 
 def check_rate_limit(request, action: str, limit: int = 8, window_seconds: int = 600) -> bool:
     """Return True if the request is allowed, False if rate-limited."""
     ip = get_client_ip(request)
     cache_key = f"rl:{action}:{ip}"
-    count = cache.get(cache_key, 0)
-    if count >= limit:
-        return False
-    if count == 0:
+    if cache.add(cache_key, 1, timeout=window_seconds):
+        return True
+    try:
+        count = cache.incr(cache_key)
+    except ValueError:  # 期限切れ直後
         cache.set(cache_key, 1, timeout=window_seconds)
-    else:
-        try:
-            cache.incr(cache_key)
-        except ValueError:
-            cache.set(cache_key, count + 1, timeout=window_seconds)
-    return True
+        return True
+    return count <= limit
 
 
 def verify_honeypot(data: dict) -> bool:
@@ -39,7 +39,7 @@ def verify_turnstile(token: str, remote_ip: str = "") -> bool:
     secret = getattr(settings, "TURNSTILE_SECRET_KEY", "")
     if not secret:
         return True
-    if not token:
+    if not token or len(token) > 2048:
         return False
     payload = urllib.parse.urlencode(
         {
@@ -59,3 +59,14 @@ def verify_turnstile(token: str, remote_ip: str = "") -> bool:
             return bool(body.get("success"))
     except Exception:
         return False
+
+
+def parse_json_body(request, max_bytes: int = 32 * 1024):
+    """API 用: JSON のオブジェクト（dict）だけを受け付ける。大きすぎる・形式違いは None。"""
+    if len(request.body) > max_bytes:
+        return None
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return data if isinstance(data, dict) else None

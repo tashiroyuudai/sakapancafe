@@ -18,11 +18,14 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="{% absolute_url request.path %}">
-  <link rel="icon" type="image/x-icon" href="{% static 'assets/favicon.ico' %}">
+  <link rel="icon" href="{% static 'assets/favicon.ico' %}?v=2" sizes="48x48">
+  <link rel="icon" type="image/png" href="{% static 'assets/favicon-32.png' %}?v=2" sizes="32x32">
+  <link rel="icon" type="image/png" href="{% static 'assets/icon-192.png' %}?v=2" sizes="192x192">
+  <link rel="apple-touch-icon" href="{% static 'assets/apple-touch-icon.png' %}?v=2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/cafe.css' %}?v=20261205a">
+  <link rel="stylesheet" href="{% static 'css/cafe.css' %}?v=20261205b">
   {% block extra_head %}{% endblock %}
   {% if turnstile_site_key %}
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
@@ -83,7 +86,6 @@
       </div>
       <div class="footer-bottom">
         <span>&copy; {{ store.store_name }}</span>
-        <a href="/admin/">店舗管理画面</a>
       </div>
     </div>
   </footer>
@@ -94,6 +96,6 @@
   </div>
 
   {% block extra_scripts %}{% endblock %}
-  <script src="{% static 'js/lp.js' %}?v=20261205a"></script>
+  <script src="{% static 'js/lp.js' %}?v=20261205b"></script>
 </body>
 </html>

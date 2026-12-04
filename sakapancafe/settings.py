@@ -105,6 +105,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "sakapancafe.middleware.SecurityHeadersMiddleware",
 ]
 
 ROOT_URLCONF = "sakapancafe.urls"
@@ -184,7 +185,6 @@ AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
 ]
 
-LOGIN_URL = "/admin/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 
@@ -193,6 +193,25 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 if not DEBUG:
     SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", True)
     CSRF_COOKIE_SECURE = _env_bool("CSRF_COOKIE_SECURE", True)
+    # ブラウザに「このサイトは必ず HTTPS で開く」と覚えさせる（1年）
+    SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "31536000"))
+
+# CSRF トークンはフォームの隠し項目から読むので、JavaScript からクッキーを読めなくしてよい
+CSRF_COOKIE_HTTPONLY = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+# 管理画面のログインは 8 時間で切れるようにする（共用 PC での放置対策）
+SESSION_COOKIE_AGE = 60 * 60 * 8
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+X_FRAME_OPTIONS = "DENY"
+
+# 管理画面の URL。推測されにくい文字列にしておくと、総当たりのログイン攻撃を受けにくくなる
+ADMIN_URL = os.environ.get("ADMIN_URL", "admin/").strip("/") + "/"
+LOGIN_URL = f"/{ADMIN_URL}login/"
+
+# API へ送れるデータ量の上限（予約・お問い合わせは数 KB で足りる）
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 200
 
 # Email settings (optional; falls back to console/demo when unconfigured)
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "")

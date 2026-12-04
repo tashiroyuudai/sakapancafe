@@ -144,15 +144,18 @@ class Menu(models.Model):
         return ""
 
 
-class StoreSettings(models.Model):
-    NOTIFICATION_CHANNEL_CHOICES = [
-        ("demo", "デモ送信（本番通知先未設定・DB保存のみ）"),
-        ("email", "メール通知"),
-        ("webhook", "Webhook通知（Googleスプレッドシート / カレンダー / Slack等）"),
-        ("line", "LINE Messaging API通知"),
-        ("email_and_webhook", "メール ＋ Webhook通知"),
-    ]
+PRIVACY_POLICY_OLD = (
+    "ご入力いただいたお名前・ご連絡先等の個人情報は、ご予約の確認・ご連絡およびお問い合わせへの回答のみに使用し、"
+    "目的外での利用や第三者への提供は行いません。"
+)
+PRIVACY_POLICY_DEFAULT = (
+    "ご入力いただいたお名前・ご連絡先等の個人情報は、ご予約の確認・ご連絡およびお問い合わせへの回答のみに使用します。"
+    "当サイトのデータベースには保存せず、店舗スタッフ専用の予約カレンダー・連絡ツールでのみ管理し、"
+    "目的外での利用や第三者への提供は行いません。"
+)
 
+
+class StoreSettings(models.Model):
     # 基本情報
     store_name = models.CharField("店名", max_length=60, default="さかぱん cafe")
     tagline = models.CharField("キャッチコピー", max_length=120, default="父の味を、今のサンドイッチに。")
@@ -264,25 +267,11 @@ class StoreSettings(models.Model):
     )
     privacy_policy_text = models.TextField(
         "個人情報の利用目的",
-        default="ご入力いただいたお名前・ご連絡先等の個人情報は、ご予約の確認・ご連絡およびお問い合わせへの回答のみに使用し、目的外での利用や第三者への提供は行いません。",
+        default=PRIVACY_POLICY_DEFAULT,
     )
 
-    # 通知設定
-    notification_channel = models.CharField(
-        "通知先チャネル",
-        max_length=30,
-        choices=NOTIFICATION_CHANNEL_CHOICES,
-        default="demo",
-    )
-    notification_email = models.EmailField("店舗通知先メールアドレス", blank=True, default="")
-    notification_webhook_url = models.URLField(
-        "Webhook URL（GAS / スプレッドシート / カレンダー / Slack等）",
-        blank=True,
-        default="",
-    )
-    line_channel_access_token = models.CharField("LINE Channel Access Token", max_length=255, blank=True, default="")
-    line_target_id = models.CharField("LINE 送信先ID（ユーザー/グループID）", max_length=120, blank=True, default="")
-    send_customer_auto_reply = models.BooleanField("お客様へ自動受付メールを送る（SMTP設定時）", default=False)
+    # 予約・お問い合わせの通知先は Discord（環境変数 DISCORD_WEBHOOK_URL）と
+    # Google カレンダー（GOOGLE_CALENDAR_ID）のみ。秘密情報は DB ではなくサーバーの .env に置く。
 
     # SNS・口コミリンク
     instagram_url = models.URLField("Instagram URL", blank=True, default="https://www.instagram.com/sakapan.cafe/")
@@ -333,27 +322,3 @@ class StoreSettings(models.Model):
                 if 0 <= val <= 6:
                     result.add(val)
         return result
-
-
-class ContactMessage(models.Model):
-    STATUS_CHOICES = [
-        ("received", "受付済み"),
-        ("replied", "返信済み"),
-        ("closed", "対応完了"),
-    ]
-
-    name = models.CharField("お名前", max_length=80)
-    email = models.EmailField("メールアドレス")
-    phone = models.CharField("電話番号（任意）", max_length=30, blank=True, default="")
-    message = models.TextField("お問い合わせ内容")
-    status = models.CharField("対応ステータス", max_length=20, choices=STATUS_CHOICES, default="received")
-    notification_status = models.CharField("通知結果", max_length=20, default="demo")
-    created_at = models.DateTimeField("受信日時", default=timezone.now)
-
-    class Meta:
-        ordering = ["-created_at"]
-        verbose_name = "お問い合わせ"
-        verbose_name_plural = "お問い合わせ"
-
-    def __str__(self):
-        return f"{self.name} ({self.created_at:%Y-%m-%d %H:%M})"

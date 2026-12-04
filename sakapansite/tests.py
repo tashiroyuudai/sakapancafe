@@ -3,7 +3,7 @@ from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import Category, ContactMessage, Menu, StoreSettings
+from .models import Category, Menu, StoreSettings
 
 from django.test import override_settings
 
@@ -75,7 +75,6 @@ class LpAndContactTests(TestCase):
         body = res.json()
         self.assertTrue(body["ok"])
         self.assertEqual(body["notification_status"], "demo")
-        self.assertEqual(ContactMessage.objects.count(), 1)
 
     def test_contact_honeypot_blocked(self):
         payload = {
@@ -90,4 +89,3 @@ class LpAndContactTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(res.status_code, 400)
-        self.assertEqual(ContactMessage.objects.count(), 0)

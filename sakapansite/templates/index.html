@@ -562,17 +562,5 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script>
-  window.SAKAPAN_RESERVATION = {
-    todayIso: "{{ today_iso }}",
-    defaultDateIso: "{{ default_date_iso }}",
-    maxDateIso: "{{ max_date_iso }}",
-    closedDates: {{ closed_dates_json|safe }},
-    pickupMenus: {{ pickup_menus_json|safe }},
-    seatEnabled: {{ store.seat_reservation_enabled|yesno:"true,false" }},
-    pickupEnabled: {{ store.pickup_reservation_enabled|yesno:"true,false" }},
-    seatEmailRequired: {{ store.seat_email_required|yesno:"true,false" }},
-    pickupEmailRequired: {{ store.pickup_email_required|yesno:"true,false" }}
-  };
-</script>
+{{ reservation_config|json_script:"sakapanReservationConfig" }}
 {% endblock %}

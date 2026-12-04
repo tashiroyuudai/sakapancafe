@@ -1,0 +1,16 @@
+# 秘密情報・実行時データはイメージに入れない（本番はボリュームでマウントして使う）
+.env
+.env.*
+!.env.example
+secrets/
+*.json.key
+.git
+db.sqlite3
+log/
+static/
+media/
+nginx/ssl_certs/
+__pycache__/
+*.pyc
+.venv/
+venv/

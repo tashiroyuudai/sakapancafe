@@ -568,7 +568,12 @@ a:hover {
 
 .infobar-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 所在地は文字数が多いので少し広めにとる */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
+}
+
+.infobar-value .nowrap {
+  white-space: nowrap;
 }
 
 .infobar-item {

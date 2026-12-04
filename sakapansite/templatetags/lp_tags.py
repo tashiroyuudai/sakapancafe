@@ -11,6 +11,16 @@ from sakapansite.lp_images import LP_IMAGES
 register = template.Library()
 
 
+@register.filter
+def phrase_wrap(value):
+    """「、」区切りの各まとまりを改行させない span で包む（改行は「、」の後ろでだけ起こる）。"""
+    from django.utils.html import escape
+
+    parts = [p for p in str(value or "").split("、")]
+    html = "、".join(f'<span class="nowrap">{escape(p)}</span>' for p in parts)
+    return mark_safe(html)
+
+
 def _variant(name, width):
     return static(f"assets/img/lp/{name}-{width}.webp")
 

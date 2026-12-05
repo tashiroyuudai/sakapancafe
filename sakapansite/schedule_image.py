@@ -21,6 +21,8 @@ INK_SOFT = (96, 96, 96)
 SUN = (192, 57, 43)
 SAT = (44, 92, 154)
 RED = (201, 95, 95)
+BRAND = (11, 85, 96)  # サイトのヘッダーの店名と同じ色
+GOLD = (201, 162, 74)
 HOURS = (37, 99, 186)  # 営業時間の変更（青）
 LINE = (214, 214, 214)
 WEEK_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -40,6 +42,10 @@ def jost(size, weight=400):
 
 def script(size):
     return _font("DancingScript[wght].ttf", size, 600)
+
+
+def serif(size, weight=600):
+    return _font("CormorantGaramond[wght].ttf", size, weight)
 
 
 def maru(size, weight="Medium"):
@@ -164,14 +170,17 @@ def render_schedule_image(
             size -= 2
         _text(d, ((left + right) / 2, (rows_bottom + area_bottom) / 2 + size * 0.36), message, maru(size, "Black"), RED, spacing=4, anchor="ms")
 
-    # 店名（白抜き・うっすら影）
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).text((542, 1282), store_name, font=maru(78, "Black"), fill=(0, 0, 0, 70), anchor="mm")
-    shadow = shadow.filter(ImageFilter.GaussianBlur(4))
-    img = Image.alpha_composite(img, shadow)
+    # 店名（サイトのヘッダーと同じ：丸ゴシックの店名＋金色の「YAMANASHI · SINCE 2018」）
+    name_font, sub_font = maru(50, "Bold"), serif(21, 600)
+    sub = "YAMANASHI · SINCE 2018"
+    name_w = _text_w(d, store_name, name_font, 2)
+    sub_w = _text_w(d, sub, sub_font, 6)
+    if has_photo:  # 写真の上では読みやすいよう、白い帯を敷く
+        half = max(name_w, sub_w) / 2 + 44
+        d.rounded_rectangle((540 - half, 1220, 540 + half, 1324), radius=50, fill=(255, 255, 255, 215))
+    _text(d, (540, 1274), store_name, name_font, BRAND, spacing=2, anchor="ms")
+    _text(d, (540, 1305), sub, sub_font, GOLD, spacing=6, anchor="ms")
     img = Image.alpha_composite(img, layer)
-    brand = "white" if has_photo else (31, 179, 189)
-    ImageDraw.Draw(img).text((540, 1278), store_name, font=maru(78, "Black"), fill=brand, anchor="mm")
 
     out = io.BytesIO()
     img.convert("RGB").save(out, "PNG", optimize=True)

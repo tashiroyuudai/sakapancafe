@@ -263,8 +263,8 @@ class StoreSettings(models.Model):
         "営業日カレンダー画像の背景写真",
         upload_to="calendar_bg/",
         blank=True,
-        help_text="毎月Discordに送る営業日カレンダー画像の背景です。季節の写真に差し替えると雰囲気が変わります。"
-        "空欄の場合は無地の背景になります。",
+        help_text="毎月Discordに送る営業日カレンダー画像の、いつもの背景です。"
+        "月ごとに変えたいときは「営業日カレンダー画像の背景（月ごと）」に登録してください。空欄なら無地になります。",
     )
 
     # 席数・予約設定
@@ -362,3 +362,20 @@ class StoreSettings(models.Model):
                 if 0 <= val <= 6:
                     result.add(val)
         return result
+
+
+class CalendarBackground(models.Model):
+    """営業日カレンダー画像の背景写真（月ごと）。登録がない月は店舗設定の背景写真を使う。"""
+
+    year = models.PositiveIntegerField("年", help_text="例: 2027")
+    month = models.PositiveSmallIntegerField("月", choices=[(m, f"{m}月") for m in range(1, 13)])
+    image = models.ImageField("背景写真", upload_to="calendar_bg/")
+
+    class Meta:
+        ordering = ["-year", "-month"]
+        constraints = [models.UniqueConstraint(fields=["year", "month"], name="unique_calendar_background_month")]
+        verbose_name = "営業日カレンダー画像の背景（月ごと）"
+        verbose_name_plural = "営業日カレンダー画像の背景（月ごと）"
+
+    def __str__(self):
+        return f"{self.year}年{self.month}月"

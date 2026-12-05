@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from sakapansite.models import StoreSettings
-from sakapansite.schedule_image import build_month_image, render_schedule_image, resume_message
+from sakapansite.schedule_image import build_month_image, render_schedule_image
 from .models import Calendar, Reservation, ScheduleNews, SpecialHours
 from .store_calendar import apply_plan, build_plan, classify, event_dates, parse_hours
 
@@ -111,11 +111,6 @@ class ApplyPlanTests(TestCase):
 
 @NO_EXTERNAL
 class ScheduleImageTests(TestCase):
-    def test_resume_message(self):
-        closed = {date(2026, 12, d) for d in (29, 30, 31)} | {date(2027, 1, d) for d in (1, 2, 3)}
-        self.assertEqual(resume_message(2026, 12, closed), "1月は4日から営業します")
-        self.assertEqual(resume_message(2026, 12, {date(2026, 12, 31)}), "")
-
     def test_render_png(self):
         png = render_schedule_image(
             2026, 12, {date(2026, 12, 8)}, {date(2026, 12, 5): (time(12), time(18))},
@@ -131,7 +126,7 @@ class ScheduleImageTests(TestCase):
         admin = get_user_model().objects.create_superuser("adm", "adm@example.com", "pass-12345")
         self.client.force_login(admin)
         page = self.client.get(reverse("admin:calendarapp_calendar_changelist")).content.decode()
-        self.assertIn("来月の営業日カレンダー画像をDiscordに送る", page)
+        self.assertIn("来月分の営業日カレンダー画像をDiscordに送る", page)
         self.assertEqual(self.client.get(reverse("admin:calendarapp_schedulenews_changelist")).status_code, 200)
         with mock.patch("sakapansite.schedule_image.send_month_image", return_value=True) as sent:
             res = self.client.post(reverse("admin:calendarapp_send_schedule_image"), {"which": "next"})

@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Category, Menu, StoreSettings
+from .models import CalendarBackground, Category, Menu, StoreSettings
 
 admin.site.site_header = "さかぱん cafe 管理画面"
 admin.site.site_title = "さかぱん cafe 管理"
@@ -126,3 +126,9 @@ class StoreSettingsAdmin(admin.ModelAdmin):
         if StoreSettings.objects.exists():
             return False
         return super().has_add_permission(request)
+
+
+@admin.register(CalendarBackground)
+class CalendarBackgroundAdmin(admin.ModelAdmin):
+    list_display = ("__str__", "image")
+    fields = ("year", "month", "image")

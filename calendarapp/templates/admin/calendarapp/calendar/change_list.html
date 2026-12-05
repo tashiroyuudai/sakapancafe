@@ -3,18 +3,19 @@
   <div style="margin:0 0 16px;padding:12px 16px;background:#f3fafa;border:1px solid #cfe8ea;border-radius:6px;line-height:1.7;">
     <strong>Googleカレンダー「さかぱん営業日」</strong>の予定は、毎日 7:00 と 19:00 に自動で取り込まれます。
     タイトルに「休」→ お休み、「12:00～18:00」のような時間 → 営業時間の変更、それ以外 → お知らせ。<br>
-    来月の営業日カレンダー画像は、月末の2日前の朝に自動でDiscordへ送られます。
+    来月分の営業日カレンダー画像は、月末の2日前の朝に自動でDiscordへ送られます（送る前に最新の予定を読み取ります）。
+    背景写真は「営業日カレンダー画像の背景（月ごと）」で月ごとに変えられます。
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
       <form method="post" action="{% url 'admin:calendarapp_sync_store_calendar' %}">{% csrf_token %}
-        <button type="submit" class="button">今すぐ取り込む</button>
+        <button type="submit" class="button">Googleカレンダーの最新の予定を今すぐ読み取る</button>
       </form>
       <form method="post" action="{% url 'admin:calendarapp_send_schedule_image' %}">{% csrf_token %}
         <input type="hidden" name="which" value="next">
-        <button type="submit" class="button">来月の営業日カレンダー画像をDiscordに送る</button>
+        <button type="submit" class="button">来月分の営業日カレンダー画像をDiscordに送る</button>
       </form>
       <form method="post" action="{% url 'admin:calendarapp_send_schedule_image' %}">{% csrf_token %}
         <input type="hidden" name="which" value="this">
-        <button type="submit" class="button">今月分を送る</button>
+        <button type="submit" class="button">今月分の営業日カレンダー画像をDiscordに送る</button>
       </form>
     </div>
   </div>

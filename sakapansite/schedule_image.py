@@ -1,7 +1,7 @@
 """インスタ用「営業日カレンダー」画像（1080×1350）を作る。
 
-お休みの日は赤丸の「休」、連休は端の日に丸を付けて線でつなぐ。営業時間が変わる日は時間を書き込む。
-前月末から翌月頭まで休みが続く場合は「1月は4日から営業します」のような一言を自動で入れる。
+お休みの日は赤丸の「休」、連休は端の日に丸を付けて線でつなぐ。営業時間が変わる日は青い文字で時間を書き込む。
+背景写真は「営業日カレンダー画像の背景（月ごと）」→ 店舗設定の背景写真 → 無地 の順で使う。
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ INK_SOFT = (96, 96, 96)
 SUN = (192, 57, 43)
 SAT = (44, 92, 154)
 RED = (201, 95, 95)
-HOURS = (11, 85, 96)
+HOURS = (37, 99, 186)  # 営業時間の変更（青）
 LINE = (214, 214, 214)
 WEEK_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
@@ -81,20 +81,6 @@ def _background(photo_path: str | None) -> tuple[Image.Image, bool]:
     return bg, False
 
 
-def resume_message(year: int, month: int, closed: set[date]) -> str:
-    """月末から翌月頭まで休みが続くとき「1月は4日から営業します」を返す。"""
-    last = date(year, month, pycal.monthrange(year, month)[1])
-    nxt = last + timedelta(days=1)
-    if last not in closed or nxt not in closed:
-        return ""
-    d = nxt
-    while d in closed and d.month == nxt.month:
-        d += timedelta(days=1)
-    if d.month != nxt.month:
-        return ""
-    return f"{nxt.month}月は{d.day}日から営業します"
-
-
 def render_schedule_image(
     year: int,
     month: int,
@@ -104,11 +90,9 @@ def render_schedule_image(
     open_time: time,
     close_time: time,
     store_name: str = "さかぱん cafe",
-    message: str | None = None,
+    message: str = "",
     background_path: str | None = None,
 ) -> bytes:
-    if message is None:
-        message = resume_message(year, month, closed)
 
     bg, has_photo = _background(background_path)
     img = bg.convert("RGBA")
@@ -171,8 +155,8 @@ def render_schedule_image(
             if day in hours and day not in closed:
                 o, cl = hours[day]
                 cx = x + col_w / 2
-                d.text((cx, cy - 6), f"{o:%H:%M}", font=jost(22, 500), fill=HOURS, anchor="ms")
-                d.text((cx, cy + 20), f"~{cl:%H:%M}", font=jost(22, 500), fill=HOURS, anchor="ms")
+                d.text((cx, cy - 6), f"{o:%H:%M}", font=jost(23, 500), fill=HOURS, anchor="ms")
+                d.text((cx, cy + 21), f"~{cl:%H:%M}", font=jost(23, 500), fill=HOURS, anchor="ms")
 
     if message:
         size = 46
@@ -215,7 +199,13 @@ def build_month_image(year: int, month: int) -> bytes:
         h.date: (h.open_time, h.close_time)
         for h in SpecialHours.objects.filter(date__gte=first, date__lt=nxt)
     }
-    bg = store.calendar_background.path if store.calendar_background else None
+    from sakapansite.models import CalendarBackground
+
+    monthly = CalendarBackground.objects.filter(year=year, month=month).exclude(image="").first()
+    if monthly:
+        bg = monthly.image.path
+    else:
+        bg = store.calendar_background.path if store.calendar_background else None
     return render_schedule_image(
         year,
         month,
@@ -241,6 +231,6 @@ def send_month_image(year: int, month: int) -> bool:
     message = (
         f"【{store.store_name}】{year}年{month}月の営業日カレンダーです。保存してInstagramに投稿してください。\n"
         "※ 直したいときは、Googleカレンダー「さかぱん営業日」を直してから、管理画面の"
-        "「休業日・臨時休業カレンダー」にある「営業日カレンダー画像をDiscordに送る」を押してください。"
+        "「休業日・臨時休業カレンダー」にある「来月分（今月分）の営業日カレンダー画像をDiscordに送る」を押してください。"
     )
     return send_discord_file(message, f"calendar-{year}-{month:02d}.png", build_month_image(year, month))

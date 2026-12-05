@@ -13,7 +13,7 @@ from sakapansite.security import (
     verify_honeypot,
     verify_turnstile,
 )
-from .models import Calendar, PickupItem, Reservation
+from .models import Calendar, PickupItem, Reservation, SpecialHours
 
 ACTIVE_RESERVATION_STATUSES = ("received", "confirmed")
 PHONE_RE = re.compile(r"^[0-9+\-()\s]{8,20}$")
@@ -30,18 +30,31 @@ def is_closed_date(target_date: date, store_settings: StoreSettings) -> tuple[bo
     return False, ""
 
 
-def generate_time_slots(store_settings: StoreSettings) -> list[time]:
-    """予約できる時間枠（開店〜最終予約受付枠／閉店のうち早い方）。営業時間外の枠は作らない。"""
+def get_hours_for_date(target_date: date | None, store_settings: StoreSettings) -> tuple[time, time, bool]:
+    """その日の (開店, 閉店, 通常と違うか)。「営業時間の変更日」があればそちらを優先する。"""
+    if target_date is not None:
+        special = SpecialHours.objects.filter(date=target_date).first()
+        if special:
+            return special.open_time, special.close_time, True
+    return store_settings.open_time, store_settings.close_time, False
+
+
+def generate_time_slots(store_settings: StoreSettings, target_date: date | None = None) -> list[time]:
+    """予約できる時間枠。営業時間外の枠は作らない。
+
+    最終受付は「閉店時間 − (通常の閉店時間 − 最終予約受付枠)」。
+    例: 通常 17:00 閉店・最終 16:30 なら、15:00 閉店の日は 14:30 が最終枠になる。
+    """
     interval = max(10, int(store_settings.slot_interval_minutes or 30))
-    open_dt = datetime.combine(date.today(), store_settings.open_time)
-    end_time = min(store_settings.close_time, store_settings.last_reservation_time)
-    end_dt = datetime.combine(date.today(), end_time)
+    open_t, close_t, _ = get_hours_for_date(target_date, store_settings)
+    gap = max(0, _minutes(store_settings.close_time) - _minutes(store_settings.last_reservation_time))
+    end_minutes = _minutes(close_t) - gap
 
     slots: list[time] = []
-    cur = open_dt
-    while cur <= end_dt:
-        slots.append(cur.time())
-        cur += timedelta(minutes=interval)
+    cur = _minutes(open_t)
+    while cur <= end_minutes:
+        slots.append(time(cur // 60, cur % 60))
+        cur += interval
     return slots
 
 
@@ -81,7 +94,7 @@ def get_seat_occupancy(target_date: date, store_settings: StoreSettings) -> dict
         ).values_list("time_slot", "guests", "seating_preference")
     )
     occupancy: dict[str, dict] = {}
-    for slot_time in generate_time_slots(store_settings):
+    for slot_time in generate_time_slots(store_settings, target_date):
         t = _minutes(slot_time)
         entry = {"seats": 0, "table": 0, "counter": 0, "groups": 0}
         for start, guests, pref in reservations:
@@ -105,7 +118,7 @@ def get_seat_slot_stats(target_date: date, store_settings: StoreSettings) -> dic
     """
     stay = max(1, int(store_settings.seat_stay_minutes or 60))
     occupancy = get_seat_occupancy(target_date, store_settings)
-    slots = generate_time_slots(store_settings)
+    slots = generate_time_slots(store_settings, target_date)
     result: dict[str, dict] = {}
     for slot_time in slots:
         start = _minutes(slot_time)
@@ -186,8 +199,9 @@ def get_day_availability(target_date: date, store_settings: StoreSettings) -> di
     slot_stats = get_seat_slot_stats(target_date, store_settings)
     tz = timezone.get_current_timezone()
 
+    open_t, close_t, is_special = get_hours_for_date(target_date, store_settings)
     slots = []
-    for slot_time in generate_time_slots(store_settings):
+    for slot_time in generate_time_slots(store_settings, target_date):
         slot_str = slot_time.strftime("%H:%M")
         slot_dt = timezone.make_aware(datetime.combine(target_date, slot_time), tz)
         past_cutoff = slot_dt < cutoff_dt
@@ -223,6 +237,8 @@ def get_day_availability(target_date: date, store_settings: StoreSettings) -> di
         "date": target_date.isoformat(),
         "is_open": True,
         "closed_reason": "",
+        "hours": f"{open_t:%H:%M}〜{close_t:%H:%M}",
+        "hours_note": f"この日は営業時間が {open_t:%H:%M}〜{close_t:%H:%M} です。" if is_special else "",
         "slots": slots,
         "pickup_items": pickup_items,
     }

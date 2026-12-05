@@ -1,6 +1,6 @@
 from django.contrib import admin
 from .google_calendar import safe_sync_reservation
-from .models import Calendar, PickupItem, Reservation
+from .models import Calendar, PickupItem, Reservation, SpecialHours
 
 
 @admin.register(Calendar)
@@ -8,6 +8,13 @@ class CalendarAdmin(admin.ModelAdmin):
     list_display = ("date", "reason", "is_temporary", "source")
     list_filter = ("source", "is_temporary", "date")
     list_editable = ("reason", "is_temporary")
+    ordering = ("date",)
+
+
+@admin.register(SpecialHours)
+class SpecialHoursAdmin(admin.ModelAdmin):
+    list_display = ("date", "open_time", "close_time", "memo", "source")
+    list_filter = ("source",)
     ordering = ("date",)
 
 

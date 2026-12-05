@@ -324,9 +324,10 @@
       }
 
       slotStatusMsg.textContent =
-        activeTab === "seat"
+        (data.hours_note ? data.hours_note + " " : "") +
+        (activeTab === "seat"
           ? "ご希望の来店時間をお選びください。"
-          : "ご希望の商品受け取り時間をお選びください。";
+          : "ご希望の商品受け取り時間をお選びください。");
 
       const isSelectedStillValid = slots.some(function (s) {
         const ok = activeTab === "seat" ? s.seat_available : s.pickup_available;

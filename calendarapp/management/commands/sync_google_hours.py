@@ -34,6 +34,7 @@ class Command(BaseCommand):
             return
         self.stdout.write(
             self.style.SUCCESS(
-                f"同期完了: 追加 {len(result.added)}日 / 解除 {len(result.removed)}日 / 要対応の予約 {len(result.conflicts)}件"
+                f"同期完了: 休業日 追加 {len(result.added)}日 / 解除 {len(result.removed)}日 / "
+                f"営業時間の変更 {len(result.hours_changed)}日 / 要対応の予約 {len(result.conflicts) + len(result.hours_conflicts)}件"
             )
         )

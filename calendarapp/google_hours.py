@@ -13,13 +13,13 @@ import json
 import logging
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Calendar, Reservation
+from .models import Calendar, Reservation, SpecialHours
 
 logger = logging.getLogger(__name__)
 
@@ -119,12 +119,115 @@ def compute_closed_dates(data: dict, today: date, horizon_days: int) -> dict[dat
     return closed
 
 
+def _hm(point: dict) -> time:
+    return time(int(point.get("hour", 0)), int(point.get("minute", 0)))
+
+
+def _span(periods: list[dict]) -> tuple[time, time] | None:
+    """その日の営業時間帯（複数ある場合は最初の開店〜最後の閉店）。"""
+    if not periods:
+        return None
+    opens = [_hm(p["open"]) for p in periods]
+    closes = []
+    for p in periods:
+        close = p.get("close")
+        if not close:
+            return None  # 24時間営業などは判断しない
+        # 日付をまたぐ場合（深夜営業）は 23:59 で打ち切る
+        if close.get("day") != p["open"].get("day"):
+            closes.append(time(23, 59))
+        else:
+            closes.append(_hm(close))
+    return min(opens), max(closes)
+
+
+def compute_day_hours(data: dict, today: date, horizon_days: int) -> dict[date, tuple[time, time]]:
+    """Google 上の「営業する日 → (開店, 閉店)」を返す。
+
+    今日から7日間は特別営業時間を含む currentOpeningHours、それ以降は通常の週間営業時間を使う。
+    """
+    current = data.get("currentOpeningHours") or {}
+    regular = data.get("regularOpeningHours") or {}
+    result: dict[date, tuple[time, time]] = {}
+
+    current_days = 0
+    if current.get("periods") and not _is_always_open(current):
+        current_days = 7
+        by_date: dict[date, list[dict]] = {}
+        for p in current["periods"]:
+            d = (p.get("open") or {}).get("date")
+            if d:
+                by_date.setdefault(date(d["year"], d["month"], d["day"]), []).append(p)
+        for i in range(current_days):
+            d = today + timedelta(days=i)
+            span = _span(by_date.get(d, []))
+            if span:
+                result[d] = span
+
+    if regular.get("periods") and not _is_always_open(regular):
+        by_weekday: dict[int, list[dict]] = {}
+        for p in regular["periods"]:
+            if "open" in p:
+                by_weekday.setdefault(p["open"]["day"], []).append(p)
+        for i in range(current_days, horizon_days + 1):
+            d = today + timedelta(days=i)
+            span = _span(by_weekday.get(_google_weekday(d), []))
+            if span:
+                result[d] = span
+    return result
+
+
 @dataclass
 class SyncResult:
     added: list[date] = field(default_factory=list)
     removed: list[date] = field(default_factory=list)
     conflicts: list[Reservation] = field(default_factory=list)
+    hours_changed: list[date] = field(default_factory=list)
+    hours_conflicts: list[Reservation] = field(default_factory=list)
     skipped_reason: str = ""
+
+
+def apply_special_hours(
+    day_hours: dict[date, tuple[time, time]], store, today: date, horizon_days: int
+) -> tuple[list[date], list[Reservation]]:
+    """いつもと営業時間が違う日を「営業時間の変更日」（source=google）に反映する。手動登録の日はそのまま。
+
+    戻り値: (変更があった日, 新しい営業時間では受付時間外になってしまった予約)
+    """
+    from .services import generate_time_slots
+
+    end = today + timedelta(days=horizon_days)
+    changed: list[date] = []
+    with transaction.atomic():
+        existing = {h.date: h for h in SpecialHours.objects.filter(date__gte=today, date__lte=end)}
+        for d, (open_t, close_t) in sorted(day_hours.items()):
+            entry = existing.get(d)
+            differs = (open_t, close_t) != (store.open_time, store.close_time)
+            if entry and entry.source == "manual":
+                continue
+            if differs:
+                if entry is None:
+                    SpecialHours.objects.create(date=d, open_time=open_t, close_time=close_t, source="google")
+                    changed.append(d)
+                elif (entry.open_time, entry.close_time) != (open_t, close_t):
+                    entry.open_time, entry.close_time = open_t, close_t
+                    entry.save(update_fields=["open_time", "close_time"])
+                    changed.append(d)
+            elif entry is not None:
+                entry.delete()  # 通常の営業時間に戻った
+                changed.append(d)
+        # Google 上で休業になった日・範囲外になった日の google 登録は消す（休業は Calendar 側で管理）
+        for d, entry in existing.items():
+            if entry.source == "google" and d not in day_hours:
+                entry.delete()
+
+    conflicts: list[Reservation] = []
+    for d in changed:
+        valid = {t.strftime("%H:%M") for t in generate_time_slots(store, d)}
+        for r in Reservation.objects.filter(date=d, status__in=ACTIVE_STATUSES).order_by("time_slot"):
+            if r.time_slot.strftime("%H:%M") not in valid:
+                conflicts.append(r)
+    return changed, conflicts
 
 
 def apply_closed_dates(closed: dict[date, str], today: date, horizon_days: int) -> SyncResult:
@@ -181,8 +284,13 @@ def sync_google_hours(*, horizon_days: int | None = None, dry_run: bool = False)
         return SyncResult(added=sorted(closed))
 
     result = apply_closed_dates(closed, today, horizon)
+    result.hours_changed, result.hours_conflicts = apply_special_hours(
+        compute_day_hours(data, today, horizon), store, today, horizon
+    )
     if result.conflicts:
         _notify_conflicts(store, result.conflicts)
+    if result.hours_conflicts:
+        _notify_hours_conflicts(store, result.hours_conflicts)
     return result
 
 
@@ -200,3 +308,22 @@ def _notify_conflicts(store, conflicts: list[Reservation]) -> None:
         send_discord(f"【{store.store_name}】休業日に予約があります（要対応）", "\n".join(lines), event="alert")
     except Exception as exc:  # 通知失敗で同期自体は止めない
         logger.exception("Discord conflict notification failed: %s", exc)
+
+
+def _notify_hours_conflicts(store, conflicts: list[Reservation]) -> None:
+    """Google で営業時間が変わり、受付時間外になってしまった予約を管理者 Discord に知らせる。"""
+    from sakapansite.notifications import send_discord
+
+    lines = ["Google の営業時間が変わり、営業時間外になったご予約があります。お客様へのご連絡をお願いします。", ""]
+    for r in conflicts:
+        hours = SpecialHours.objects.filter(date=r.date).first()
+        hours_text = f"（この日の営業 {hours.open_time:%H:%M}〜{hours.close_time:%H:%M}）" if hours else ""
+        lines.append(
+            f"・{r.date:%m/%d} {r.time_slot:%H:%M} {r.get_reservation_type_display()} "
+            f"{r.guests}名（{r.booking_code}）{hours_text}"
+        )
+    lines += ["", "※お名前・連絡先はGoogleカレンダーの予定をご確認ください"]
+    try:
+        send_discord(f"【{store.store_name}】営業時間外になった予約があります（要対応）", "\n".join(lines), event="alert")
+    except Exception as exc:
+        logger.error("Discord hours-conflict notification failed: %s", type(exc).__name__)

@@ -38,6 +38,37 @@ class Calendar(models.Model):
         return label
 
 
+class SpecialHours(models.Model):
+    """営業時間がいつもと違う日（例: 12:00〜15:00 の短縮営業）。予約の時間枠がこの時間に合わせて変わる。"""
+
+    date = models.DateField(verbose_name="日付", unique=True)
+    open_time = models.TimeField(verbose_name="開店時間")
+    close_time = models.TimeField(verbose_name="閉店時間")
+    memo = models.CharField(verbose_name="メモ（店舗用）", max_length=120, blank=True, default="")
+    source = models.CharField(
+        verbose_name="登録元",
+        max_length=10,
+        choices=Calendar.SOURCE_CHOICES,
+        default="manual",
+        help_text="「Google」はGoogleビジネスプロフィールの営業時間から自動登録されたもので、同期のたびに更新されます。"
+        "手動で登録した日は同期で上書きされません。",
+    )
+
+    class Meta:
+        ordering = ["date"]
+        verbose_name = "営業時間の変更日"
+        verbose_name_plural = "営業時間の変更日"
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if self.open_time and self.close_time and self.open_time >= self.close_time:
+            raise ValidationError("閉店時間は開店時間より後にしてください。")
+
+    def __str__(self):
+        return f"{self.date:%Y年%m月%d日} {self.open_time:%H:%M}〜{self.close_time:%H:%M}"
+
+
 class Reservation(models.Model):
     RESERVATION_TYPE_CHOICES = [
         ("seat", "席予約"),

@@ -217,6 +217,10 @@
       {% endfor %}
     </div>
 
+    {% if list_groups %}
+      {% include "_menu_board.html" with groups=list_groups %}
+    {% endif %}
+
     {% if set_menus %}
       <div class="set-box">
         <h3 class="set-box-title">セットメニュー</h3>

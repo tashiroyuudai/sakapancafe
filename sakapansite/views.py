@@ -31,6 +31,16 @@ def _find_first_open_date(store_settings: StoreSettings):
     return today
 
 
+def group_by_category(menus):
+    """メニューをカテゴリーの表示順でまとめる（カテゴリー未設定のものは除く）。"""
+    groups = []
+    for cat in Category.objects.order_by("sort_order", "id"):
+        cat_menus = [m for m in menus if m.category_id == cat.id]
+        if cat_menus:
+            groups.append({"category": cat, "menus": cat_menus})
+    return groups
+
+
 class IndexView(TemplateView):
     template_name = "index.html"
 
@@ -43,12 +53,15 @@ class IndexView(TemplateView):
         all_menus = list(
             Menu.objects.filter(is_available=True).select_related("category").order_by("sort_order", "id")
         )
-        main_menus = [m for m in all_menus if not m.is_set_option]
+        non_set = [m for m in all_menus if not m.is_set_option]
         set_menus = [m for m in all_menus if m.is_set_option]
-        pickup_menus = [m for m in main_menus if m.is_pickup_eligible]
+        pickup_menus = [m for m in non_set if m.is_pickup_eligible]
 
+        # 「文字だけの一覧」カテゴリー（ドリンク・デザート）は写真カードと分けて表示する
+        main_menus = [m for m in non_set if not (m.category and m.category.display_style == "list")]
         used_cat_ids = {m.category_id for m in main_menus}
         categories = Category.objects.filter(id__in=used_cat_ids).order_by("sort_order", "id")
+        list_groups = group_by_category([m for m in non_set if m not in main_menus])
 
         # お休み・営業時間変更のお知らせ（月ごとにまとめた文字列で渡す）
         upcoming_closures = list(
@@ -78,6 +91,7 @@ class IndexView(TemplateView):
                 "store": store,
                 "categories": categories,
                 "main_menus": main_menus,
+                "list_groups": list_groups,
                 "set_menus": set_menus,
                 "pickup_menus": pickup_menus,
                 "upcoming_closures": upcoming_closures,
@@ -128,14 +142,10 @@ class MenuView(ListView):
         context = super().get_context_data(**kwargs)
         store = StoreSettings.get_solo()
         menus = list(context["menu_items"])
-        categories = Category.objects.order_by("sort_order", "id")
-        grouped = []
-        for cat in categories:
-            cat_menus = [m for m in menus if m.category_id == cat.id]
-            if cat_menus:
-                grouped.append({"category": cat, "menus": cat_menus})
         context["store"] = store
-        context["grouped_menus"] = grouped
+        groups = group_by_category(menus)
+        context["grouped_menus"] = [g for g in groups if g["category"].display_style != "list"]
+        context["list_groups"] = [g for g in groups if g["category"].display_style == "list"]
         return context
 
 

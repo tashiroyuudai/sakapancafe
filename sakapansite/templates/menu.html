@@ -49,6 +49,12 @@
       </div>
     {% endfor %}
 
+    {% if list_groups %}
+      <div style="margin-bottom:44px;">
+        {% include "_menu_board.html" with groups=list_groups %}
+      </div>
+    {% endif %}
+
     <a class="btn btn-primary" href="{% url 'sakapansite:index' %}#reservation">席・受取予約へ進む</a>
   </div>
 </section>

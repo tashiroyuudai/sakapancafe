@@ -8,8 +8,8 @@ admin.site.index_title = "店舗情報・メニュー・予約管理"
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ("category", "sort_order")
-    list_editable = ("sort_order",)
+    list_display = ("category", "sort_order", "display_style")
+    list_editable = ("sort_order", "display_style")
     ordering = ("sort_order", "id")
 
 

@@ -1199,6 +1199,74 @@ a:hover {
   border-bottom: 1px dotted var(--kraft-2);
 }
 
+/* 写真なしの文字だけメニュー（ドリンク・デザート） */
+.menu-board {
+  margin-top: 48px;
+  background: var(--bg-white);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.06));
+  padding: 32px 36px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 30px 48px;
+}
+
+.menu-board-title {
+  font-family: var(--font-round);
+  font-size: 1.05rem;
+  color: var(--turq-night);
+  margin: 0 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--turq, var(--blue));
+}
+
+.menu-board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.menu-board-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px dotted var(--kraft-2);
+}
+
+.menu-board-item:last-child {
+  border-bottom: 0;
+}
+
+.menu-board-item.is-sold-out .menu-board-name > span:first-child,
+.menu-board-item.is-sold-out .menu-board-price {
+  color: var(--ink-soft);
+}
+
+.menu-board-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.menu-board-desc {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.menu-board-price {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--turq-night);
+  white-space: nowrap;
+}
+
 .menu-footnote {
   margin: 26px 0 0;
   font-size: 0.8rem;
@@ -2113,6 +2181,7 @@ a:hover {
 
   .menu-grid,
   .set-list,
+  .menu-board,
   .form-row-2,
   .link-cards {
     grid-template-columns: 1fr;
@@ -2120,7 +2189,8 @@ a:hover {
 
   .reservation-shell,
   .contact-wrap,
-  .info-card {
+  .info-card,
+  .menu-board {
     padding: 24px 18px;
   }
 

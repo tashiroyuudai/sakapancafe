@@ -12,6 +12,17 @@ class Category(models.Model):
         verbose_name="表示順",
         default=0,
     )
+    DISPLAY_CHOICES = [
+        ("card", "写真付きカード"),
+        ("list", "文字だけの一覧（ドリンク・デザート向け）"),
+    ]
+    display_style = models.CharField(
+        verbose_name="表示方法",
+        max_length=10,
+        choices=DISPLAY_CHOICES,
+        default="card",
+        help_text="「文字だけの一覧」にすると、写真なしで商品名と価格を並べて表示します。",
+    )
 
     class Meta:
         ordering = ["sort_order", "id"]

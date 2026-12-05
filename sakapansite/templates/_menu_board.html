@@ -1,0 +1,23 @@
+{# 写真なしの文字だけメニュー（ドリンク・デザートなど。カテゴリーの「表示方法」で切り替え） #}
+<div class="menu-board">
+  {% for group in groups %}
+    <section class="menu-board-group">
+      <h3 class="menu-board-title">{{ group.category.category }}</h3>
+      <ul class="menu-board-list">
+        {% for item in group.menus %}
+          <li class="menu-board-item{% if item.is_sold_out %} is-sold-out{% endif %}">
+            <div class="menu-board-name">
+              <span>{{ item.title }}</span>
+              {% if item.badge_text %}<span class="pill-tag accent">{{ item.badge_text }}</span>{% endif %}
+              {% if item.is_sold_out %}<span class="pill-tag soldout">売り切れ</span>{% endif %}
+              {% if item.body %}<small class="menu-board-desc">{{ item.body }}</small>{% endif %}
+            </div>
+            <span class="menu-board-price">
+              {% if not item.is_price_confirmed %}価格確認中{% elif item.price_text %}{{ item.price_text }}{% else %}{{ item.display_price }}{% endif %}
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endfor %}
+</div>

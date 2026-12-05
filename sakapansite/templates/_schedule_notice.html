@@ -2,7 +2,7 @@
 <div class="schedule-notice">
   {% if closure_months %}
     <div class="schedule-block">
-      <p class="schedule-title">お休みのお知らせ</p>
+      <p class="schedule-title schedule-title-closed"><span class="schedule-badge">お休みのお知らせ</span></p>
       <ul class="schedule-list">
         {% for m in closure_months %}
           <li>{{ m.label }}：{{ m.days }}</li>

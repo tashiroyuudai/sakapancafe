@@ -663,8 +663,29 @@ a:hover {
   width: 4px;
   height: 1em;
   border-radius: 2px;
-  background: var(--danger);
+  background: var(--turq-strong);
   flex: none;
+}
+
+/* お休みの見出しだけは赤いバッジで目を引く（赤はここだけ） */
+.schedule-title-closed {
+  margin-bottom: 6px;
+}
+
+.schedule-title-closed::before {
+  display: none;
+}
+
+.schedule-badge {
+  display: inline-block;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  border-radius: var(--radius-pill);
+  padding: 4px 14px;
+  line-height: 1.5;
 }
 
 .schedule-list {

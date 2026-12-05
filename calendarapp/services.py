@@ -240,7 +240,7 @@ def validate_and_create_reservation(
     if not check_rate_limit(request, "reservation", limit=10, window_seconds=600):
         return None, {"_form": "短時間に連続した送信が行われました。しばらく時間を置いてからお試しください。"}, ""
     if not verify_turnstile(str(data.get("cf_turnstile_response", "") or ""), get_client_ip(request)):
-        return None, {"_form": "認証チェックに失敗しました。ページを再読み込みしてお試しください。"}, ""
+        return None, {"_form": "送信ボタンの上にある確認（ロボットではないことのチェック）が終わってから、もう一度送信してください。"}, ""
 
     res_type = str(data.get("reservation_type", "seat")).strip()
     if res_type not in {"seat", "pickup"}:

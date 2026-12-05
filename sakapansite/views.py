@@ -151,7 +151,7 @@ def contact_submit_api(request):
 
     if not verify_turnstile(str(data.get("cf_turnstile_response", "") or ""), get_client_ip(request)):
         return JsonResponse(
-            {"ok": False, "errors": {"_form": "認証チェックに失敗しました。ページを再読み込みしてお試しください。"}},
+            {"ok": False, "errors": {"_form": "送信ボタンの上にある確認（ロボットではないことのチェック）が終わってから、もう一度送信してください。"}},
             status=400,
         )
 

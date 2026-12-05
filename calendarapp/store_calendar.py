@@ -38,6 +38,7 @@ ACTIVE_STATUSES = ("received", "confirmed")
 SOURCE = "gcal"
 PAST_DAYS = 31  # お知らせは少し前のものも残す
 HORIZON_DAYS = 400
+IMAGE_DEADLINE = "7時"  # 発行日の朝、この時刻の取り込み内容で画像を作る
 MAX_TITLE = 120
 
 _T = r"(\d{1,2})\s*(?::\s*(\d{2})|時\s*(?:(\d{1,2})\s*分|(半))?)"
@@ -308,3 +309,25 @@ def sync_store_calendar(*, dry_run: bool = False) -> tuple[Plan, StoreCalendarRe
     result = apply_plan(plan, store, today, end)
     _notify(store, result)
     return plan, result
+
+
+def reminder_text(year: int, month: int) -> tuple[str, str]:
+    """カレンダー発行日の前日に送る予告（来月分として今登録されている予定も添える）。"""
+    import calendar as pycal
+
+    first = date(year, month, 1)
+    last = date(year, month, pycal.monthrange(year, month)[1])
+    wd = "月火水木金土日"
+    closed = [d for d in Calendar.objects.filter(date__gte=first, date__lte=last).values_list("date", flat=True)]
+    hours = list(SpecialHours.objects.filter(date__gte=first, date__lte=last).order_by("date"))
+    lines = [
+        "明日がカレンダー発行日です。",
+        f"まだ来月の予定を入れていない場合は、明日朝{IMAGE_DEADLINE}までにGoogleカレンダー「さかぱん営業日」に入れてください。",
+        "",
+        f"■ 現在登録されている{month}月の予定",
+        "お休み: " + ("、".join(f"{d.day}（{wd[d.weekday()]}）" for d in sorted(set(closed))) or "なし"),
+        "営業時間の変更: "
+        + ("、".join(f"{h.date.day}（{wd[h.date.weekday()]}）{h.open_time:%H:%M}〜{h.close_time:%H:%M}" for h in hours) or "なし"),
+        "※ この一覧は今朝7時の取り込み時点のものです。",
+    ]
+    return f"【さかぱん cafe】明日は{month}月の営業日カレンダー発行日です", "\n".join(lines)

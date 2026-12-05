@@ -111,6 +111,20 @@ class ApplyPlanTests(TestCase):
 
 @NO_EXTERNAL
 class ScheduleImageTests(TestCase):
+    def test_reminder_text(self):
+        from .management.commands.run_scheduler import image_day
+        from .store_calendar import reminder_text
+
+        self.assertEqual(image_day(2026, 12) - 1, 28)  # 12月は28日に予告、29日に発行
+        Calendar.objects.create(date=date(2027, 1, 2), reason="休")
+        SpecialHours.objects.create(date=date(2027, 1, 9), open_time=time(12), close_time=time(18))
+        title, body = reminder_text(2027, 1)
+        self.assertIn("明日は1月の営業日カレンダー発行日", title)
+        self.assertIn("明日がカレンダー発行日です。", body)
+        self.assertIn("明日朝7時までに", body)
+        self.assertIn("お休み: 2（土）", body)
+        self.assertIn("9（土）12:00〜18:00", body)
+
     def test_render_png(self):
         png = render_schedule_image(
             2026, 12, {date(2026, 12, 8)}, {date(2026, 12, 5): (time(12), time(18))},

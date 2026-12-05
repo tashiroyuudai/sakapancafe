@@ -1,6 +1,7 @@
 """定期処理を1つのプロセスで回す（docker compose の scheduler サービスで常駐させる）。
 
 - 毎日 7:00 と 19:00: Googleカレンダー「さかぱん営業日」を取り込む
+- 月末の3日前の 10:00: 「明日がカレンダー発行日です」の予告を Discord に送る
 - 月末の2日前（例: 31日まである月は29日）の 7:10: 来月の営業日カレンダー画像を Discord に送る
 起動直後にも1回取り込む。時刻は settings.TIME_ZONE（日本時間）。
 """
@@ -18,6 +19,7 @@ logger = logging.getLogger(__name__)
 SYNC_TIMES = {(7, 0), (19, 0)}
 IMAGE_TIME = (7, 10)
 IMAGE_DAYS_BEFORE_END = 2
+REMINDER_TIME = (10, 0)
 
 
 def image_day(year: int, month: int) -> int:
@@ -29,6 +31,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         marker = Path(settings.BASE_DIR) / "log" / "schedule_image_sent.txt"
+        reminder_marker = Path(settings.BASE_DIR) / "log" / "schedule_reminder_sent.txt"
         marker.parent.mkdir(exist_ok=True)
         self.stdout.write("scheduler started")
         self.sync()
@@ -40,6 +43,8 @@ class Command(BaseCommand):
                 last_key = key
                 if (now.hour, now.minute) in SYNC_TIMES:
                     self.sync()
+                if now.day == image_day(now.year, now.month) - 1 and (now.hour, now.minute) >= REMINDER_TIME:
+                    self.send_reminder(now.date(), reminder_marker)
                 if now.day == image_day(now.year, now.month) and (now.hour, now.minute) >= IMAGE_TIME:
                     self.send_image(now.date(), marker)
             pytime.sleep(20)
@@ -70,3 +75,24 @@ class Command(BaseCommand):
         except Exception as exc:
             logger.error("schedule image send failed: %s", type(exc).__name__)
             self.stderr.write(f"schedule image send failed: {type(exc).__name__}")
+
+    def send_reminder(self, today, marker: Path):
+        from sakapansite.schedule_image import next_month
+
+        year, month = next_month(today)
+        tag = f"{year}-{month:02d}"
+        if marker.exists() and marker.read_text(encoding="utf-8").strip() == tag:
+            return
+        try:
+            from calendarapp.store_calendar import reminder_text
+            from sakapansite.notifications import discord_enabled, send_discord
+
+            if not discord_enabled():
+                return
+            title, body = reminder_text(year, month)
+            send_discord(title, body, event="contact")
+            marker.write_text(tag, encoding="utf-8")
+            self.stdout.write(f"schedule reminder sent: {tag}")
+        except Exception as exc:
+            logger.error("schedule reminder send failed: %s", type(exc).__name__)
+            self.stderr.write(f"schedule reminder send failed: {type(exc).__name__}")

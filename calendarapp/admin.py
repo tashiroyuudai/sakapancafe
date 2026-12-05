@@ -1,21 +1,60 @@
 from django.contrib import admin
+from django.utils import timezone
 from .google_calendar import safe_sync_reservation
 from .models import Calendar, PickupItem, Reservation, SpecialHours
 
 
+class PeriodFilter(admin.SimpleListFilter):
+    """一覧は最初「今日以降」だけを表示する（過去の日付で埋もれないように）。"""
+
+    title = "期間"
+    parameter_name = "period"
+
+    def lookups(self, request, model_admin):
+        return [("upcoming", "今日以降"), ("past", "過去"), ("all", "すべて")]
+
+    def choices(self, changelist):
+        current = self.value() or "upcoming"
+        for value, label in self.lookup_choices:
+            yield {
+                "selected": current == value,
+                "query_string": changelist.get_query_string({self.parameter_name: value}),
+                "display": label,
+            }
+
+    def queryset(self, request, queryset):
+        today = timezone.localdate()
+        value = self.value() or "upcoming"
+        if value == "upcoming":
+            return queryset.filter(date__gte=today)
+        if value == "past":
+            return queryset.filter(date__lt=today).order_by("-date")
+        return queryset
+
+
 @admin.register(Calendar)
 class CalendarAdmin(admin.ModelAdmin):
-    list_display = ("date", "reason", "is_temporary", "source")
-    list_filter = ("source", "is_temporary", "date")
+    list_display = ("date", "weekday", "reason", "is_temporary")
+    list_filter = (PeriodFilter, "is_temporary")
     list_editable = ("reason", "is_temporary")
+    fields = ("date", "reason", "is_temporary")
     ordering = ("date",)
+
+    @admin.display(description="曜日")
+    def weekday(self, obj):
+        return "月火水木金土日"[obj.date.weekday()]
 
 
 @admin.register(SpecialHours)
 class SpecialHoursAdmin(admin.ModelAdmin):
-    list_display = ("date", "open_time", "close_time", "memo", "source")
-    list_filter = ("source",)
+    list_display = ("date", "weekday", "open_time", "close_time", "memo")
+    list_filter = (PeriodFilter,)
+    fields = ("date", "open_time", "close_time", "memo")
     ordering = ("date",)
+
+    @admin.display(description="曜日")
+    def weekday(self, obj):
+        return "月火水木金土日"[obj.date.weekday()]
 
 
 class PickupItemInline(admin.TabularInline):

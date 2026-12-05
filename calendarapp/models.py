@@ -12,8 +12,18 @@ def _generate_booking_code() -> str:
 
 class Calendar(models.Model):
     date = models.DateField(verbose_name="休業日")
-    reason = models.CharField(verbose_name="理由・備考", max_length=120, blank=True, default="")
-    is_temporary = models.BooleanField(verbose_name="臨時休業としてトップに表示", default=True)
+    reason = models.CharField(
+        verbose_name="理由・備考",
+        max_length=120,
+        blank=True,
+        default="",
+        help_text="例: 臨時休業、年末年始休業。予約カレンダーで選ぼうとしたお客様に表示されます。",
+    )
+    is_temporary = models.BooleanField(
+        verbose_name="臨時休業としてトップに表示",
+        default=True,
+        help_text="オンにすると、トップページの「臨時休業のお知らせ」にも表示されます。",
+    )
     SOURCE_CHOICES = [
         ("manual", "手動登録"),
         ("google", "Googleの営業時間から自動同期"),
@@ -41,7 +51,11 @@ class Calendar(models.Model):
 class SpecialHours(models.Model):
     """営業時間がいつもと違う日（例: 12:00〜15:00 の短縮営業）。予約の時間枠がこの時間に合わせて変わる。"""
 
-    date = models.DateField(verbose_name="日付", unique=True)
+    date = models.DateField(
+        verbose_name="日付",
+        unique=True,
+        help_text="この日だけ予約の時間枠が下の営業時間に変わります（最終受付は閉店の30分前）。お休みの日は「休業日・臨時休業カレンダー」に登録してください。",
+    )
     open_time = models.TimeField(verbose_name="開店時間")
     close_time = models.TimeField(verbose_name="閉店時間")
     memo = models.CharField(verbose_name="メモ（店舗用）", max_length=120, blank=True, default="")

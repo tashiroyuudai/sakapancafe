@@ -1773,6 +1773,26 @@ a:hover {
   font-size: 0.84rem;
 }
 
+/* ファーストビュー（ヒーロー）が見えている間は隠す（lp.js が切り替え） */
+.mobile-bar {
+  transition: transform 0.35s ease, opacity 0.35s ease, visibility 0s linear 0s;
+}
+
+.mobile-bar.is-hidden {
+  transform: translateY(calc(100% + 24px));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.35s ease, opacity 0.35s ease, visibility 0s linear 0.35s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-bar,
+  .mobile-bar.is-hidden {
+    transition: none;
+  }
+}
+
 /* =========================================================
    Scroll reveal (enabled by lp.js adding .js-reveal to <html>)
    ========================================================= */

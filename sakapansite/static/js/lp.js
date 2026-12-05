@@ -54,6 +54,29 @@
     });
   }
 
+  // スマホ下部の「メニューを見る・予約」ボタン: ファーストビューが見えている間は隠す
+  const mobileBar = document.querySelector(".mobile-bar");
+  const heroSection = document.querySelector(".hero");
+  if (mobileBar && heroSection && "IntersectionObserver" in window) {
+    const setBarHidden = function (hidden) {
+      mobileBar.classList.toggle("is-hidden", hidden);
+      mobileBar.setAttribute("aria-hidden", hidden ? "true" : "false");
+      mobileBar.querySelectorAll("a").forEach(function (a) {
+        a.tabIndex = hidden ? -1 : 0;
+      });
+    };
+    // 最初の表示でちらつかないよう、まず隠してから判定する
+    setBarHidden(true);
+    // 画面の上 40% にヒーローが掛かっている間は「ファーストビューが見えている」とみなす
+    const barObserver = new IntersectionObserver(
+      function (entries) {
+        setBarHidden(entries[0].isIntersecting);
+      },
+      { rootMargin: "0px 0px -60% 0px" }
+    );
+    barObserver.observe(heroSection);
+  }
+
   // Scroll reveal: content stays visible if JS / IntersectionObserver is unavailable
   const revealTargets = document.querySelectorAll("[data-reveal]");
   const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

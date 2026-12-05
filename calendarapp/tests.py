@@ -17,6 +17,8 @@ NO_EXTERNAL = override_settings(
     DISCORD_WEBHOOK_URL="",
     GOOGLE_PLACES_API_KEY="",
     GOOGLE_PLACE_ID="",
+    TURNSTILE_SITE_KEY="",
+    TURNSTILE_SECRET_KEY="",
 )
 
 

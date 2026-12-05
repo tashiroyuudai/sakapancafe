@@ -17,6 +17,18 @@
     return (input && input.value) || getCookie("csrftoken");
   }
 
+  // Turnstile（ロボット対策）の確認は1回限り有効なので、送信のたびにやり直す
+  function resetTurnstile(form) {
+    const widget = form ? form.querySelector(".cf-turnstile") : null;
+    if (widget && window.turnstile && typeof window.turnstile.reset === "function") {
+      try {
+        window.turnstile.reset(widget);
+      } catch (err) {
+        /* 読み込み前などは何もしない */
+      }
+    }
+  }
+
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -606,6 +618,7 @@
             }
           })
           .finally(function () {
+            resetTurnstile(resForm);
             if (resSubmitBtn) {
               resSubmitBtn.disabled = false;
               resSubmitBtn.textContent = originalBtnText;
@@ -704,6 +717,7 @@
           }
         })
         .finally(function () {
+          resetTurnstile(contactForm);
           if (contactSubmitBtn) {
             contactSubmitBtn.disabled = false;
             contactSubmitBtn.textContent = origText;

@@ -631,6 +631,81 @@ a:hover {
   margin-right: 10px;
 }
 
+.notice-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 0;
+}
+
+.notice-badge-alert {
+  background: var(--danger);
+}
+
+.notice-text {
+  margin-right: 12px;
+}
+
+/* お休み・営業時間変更の日付チップ */
+.notice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-white);
+  border: 1.5px solid var(--danger);
+  border-radius: var(--radius-pill);
+  padding: 3px 4px 3px 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.notice-chip .chip-date {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.notice-chip .chip-date small {
+  font-size: 0.78em;
+  margin-left: 1px;
+}
+
+.notice-chip .chip-tag {
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  border-radius: var(--radius-pill);
+  padding: 2px 10px;
+}
+
+.notice-chip .chip-detail {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  padding-right: 8px;
+  white-space: normal;
+}
+
+.notice-chip.is-hours {
+  border-color: var(--turq-strong);
+}
+
+.notice-chip.is-hours .chip-tag {
+  background: var(--turq-strong);
+}
+
+.notice-chips-stack {
+  margin-top: 10px;
+}
+
 .notice-link {
   font-weight: 700;
   white-space: nowrap;

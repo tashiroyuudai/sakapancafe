@@ -6,7 +6,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.views.generic import DetailView, ListView, TemplateView
 
-from calendarapp.models import Calendar
+from calendarapp.models import Calendar, SpecialHours
 from calendarapp.services import get_closed_dates_in_range, get_day_availability
 from .models import Category, Menu, StoreSettings
 from .notifications import notify_staff
@@ -49,10 +49,33 @@ class IndexView(TemplateView):
         used_cat_ids = {m.category_id for m in main_menus}
         categories = Category.objects.filter(id__in=used_cat_ids).order_by("sort_order", "id")
 
-        upcoming_closures = Calendar.objects.filter(
-            date__gte=today,
-            is_temporary=True,
-        ).order_by("date")[:6]
+        upcoming_closures = list(
+            Calendar.objects.filter(
+                date__gte=today,
+                is_temporary=True,
+            ).order_by("date")[:8]
+        )
+        # お知らせ欄: お休みの日と営業時間が変わる日を日付順にまとめる
+        generic_reasons = {"", "休業日", "臨時休業", "店休日", "定休日", "お休み"}
+        schedule_notices = [
+            {
+                "date": c.date,
+                "kind": "closed",
+                "label": "お休み",
+                "detail": "" if c.reason.strip() in generic_reasons else c.reason.strip(),
+            }
+            for c in upcoming_closures
+        ] + [
+            {
+                "date": h.date,
+                "kind": "hours",
+                "label": f"{h.open_time:%H:%M}〜{h.close_time:%H:%M} 営業",
+                "detail": "",
+            }
+            for h in SpecialHours.objects.filter(date__gte=today).order_by("date")[:8]
+        ]
+        schedule_notices.sort(key=lambda n: n["date"])
+        schedule_notices = schedule_notices[:8]
 
         closed_dates = get_closed_dates_in_range(store, today, max_date)
         default_date = _find_first_open_date(store)
@@ -65,6 +88,8 @@ class IndexView(TemplateView):
                 "set_menus": set_menus,
                 "pickup_menus": pickup_menus,
                 "upcoming_closures": upcoming_closures,
+                "schedule_notices": schedule_notices,
+                "has_hours_notice": any(n["kind"] == "hours" for n in schedule_notices),
                 "today_iso": today.isoformat(),
                 "default_date_iso": default_date.isoformat(),
                 "max_date_iso": max_date.isoformat(),

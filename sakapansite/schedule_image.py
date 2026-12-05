@@ -1,0 +1,246 @@
+"""インスタ用「営業日カレンダー」画像（1080×1350）を作る。
+
+お休みの日は赤丸の「休」、連休は端の日に丸を付けて線でつなぐ。営業時間が変わる日は時間を書き込む。
+前月末から翌月頭まで休みが続く場合は「1月は4日から営業します」のような一言を自動で入れる。
+"""
+from __future__ import annotations
+
+import calendar as pycal
+import io
+from datetime import date, time, timedelta
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+
+FONT_DIR = Path(__file__).resolve().parent / "fonts"
+W, H = 1080, 1350
+
+INK = (68, 68, 68)
+INK_SOFT = (96, 96, 96)
+SUN = (192, 57, 43)
+SAT = (44, 92, 154)
+RED = (201, 95, 95)
+HOURS = (11, 85, 96)
+LINE = (214, 214, 214)
+WEEK_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
+
+@lru_cache(maxsize=None)
+def _font(name: str, size: int, weight: int | None = None) -> ImageFont.FreeTypeFont:
+    font = ImageFont.truetype(str(FONT_DIR / name), size)
+    if weight is not None:
+        font.set_variation_by_axes([weight])
+    return font
+
+
+def jost(size, weight=400):
+    return _font("Jost[wght].ttf", size, weight)
+
+
+def script(size):
+    return _font("DancingScript[wght].ttf", size, 600)
+
+
+def maru(size, weight="Medium"):
+    return _font(f"ZenMaruGothic-{weight}.ttf", size)
+
+
+def _text_w(draw, text, font, spacing=0):
+    return sum(draw.textlength(ch, font=font) for ch in text) + spacing * max(len(text) - 1, 0)
+
+
+def _text(draw, xy, text, font, fill, spacing=0, anchor="ls"):
+    """文字間を空けて描く。anchor の横方向は l/m/r（m・r は全体幅から逆算）、縦は PIL の指定どおり。"""
+    x, y = xy
+    width = _text_w(draw, text, font, spacing)
+    if anchor[0] == "m":
+        x -= width / 2
+    elif anchor[0] == "r":
+        x -= width
+    for ch in text:
+        draw.text((x, y), ch, font=font, fill=fill, anchor="l" + anchor[1])
+        x += draw.textlength(ch, font=font) + spacing
+
+
+def _background(photo_path: str | None) -> tuple[Image.Image, bool]:
+    if photo_path:
+        try:
+            photo = ImageOps.exif_transpose(Image.open(photo_path)).convert("RGB")
+            bg = ImageOps.fit(photo, (W, H), Image.LANCZOS)
+            veil = Image.new("RGB", (W, H), (250, 248, 246))
+            return Image.blend(bg, veil, 0.5), True
+        except Exception:  # 壊れた画像などは無地にする
+            pass
+    bg = Image.new("RGB", (W, H), (247, 244, 239))
+    glow = Image.new("RGB", (W, H), (226, 243, 243))
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).ellipse((-300, 700, 700, 1700), fill=160)
+    mask = mask.filter(ImageFilter.GaussianBlur(160))
+    bg.paste(glow, (0, 0), mask)
+    return bg, False
+
+
+def resume_message(year: int, month: int, closed: set[date]) -> str:
+    """月末から翌月頭まで休みが続くとき「1月は4日から営業します」を返す。"""
+    last = date(year, month, pycal.monthrange(year, month)[1])
+    nxt = last + timedelta(days=1)
+    if last not in closed or nxt not in closed:
+        return ""
+    d = nxt
+    while d in closed and d.month == nxt.month:
+        d += timedelta(days=1)
+    if d.month != nxt.month:
+        return ""
+    return f"{nxt.month}月は{d.day}日から営業します"
+
+
+def render_schedule_image(
+    year: int,
+    month: int,
+    closed: set[date],
+    hours: dict[date, tuple[time, time]],
+    *,
+    open_time: time,
+    close_time: time,
+    store_name: str = "さかぱん cafe",
+    message: str | None = None,
+    background_path: str | None = None,
+) -> bytes:
+    if message is None:
+        message = resume_message(year, month, closed)
+
+    bg, has_photo = _background(background_path)
+    img = bg.convert("RGBA")
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+
+    # 見出し
+    _text(d, (80, 158), str(year), jost(46, 400), INK_SOFT, spacing=7)
+    d.text((80, 222), pycal.month_name[month], font=script(58), fill=INK_SOFT, anchor="ls")
+    d.text((532, 200), str(month), font=jost(178, 300), fill=(110, 110, 110), anchor="ms")
+    _text(d, (1008, 114), "営業日カレンダー", maru(25), INK_SOFT, spacing=2, anchor="rs")
+    _text(d, (1008, 184), "営業時間", maru(25), INK_SOFT, spacing=2, anchor="rs")
+    _text(d, (1008, 220), f"{open_time:%H:%M}~{close_time:%H:%M}", jost(27, 400), INK_SOFT, spacing=2, anchor="rs")
+
+    # カレンダーの台紙
+    d.rounded_rectangle((66, 263, 1014, 1205), radius=10, fill=(255, 255, 255, 218))
+
+    weeks = pycal.Calendar(firstweekday=6).monthdatescalendar(year, month)
+    left, right = 108, 972
+    col_w = (right - left) / 7
+    head_top, head_bottom = 302, 356
+    area_bottom = 1165
+    rows_bottom = 1035 if message else area_bottom
+    row_h = (rows_bottom - head_bottom) / len(weeks)
+
+    for i, label in enumerate(WEEK_LABELS):
+        color = SUN if i == 0 else SAT if i == 6 else INK
+        d.text((left + col_w * (i + 0.5), 338), label, font=jost(25, 400), fill=color, anchor="ms")
+    for i in range(1, 7):
+        x = left + col_w * i
+        d.line((x, head_top, x, area_bottom), fill=LINE, width=1)
+    d.line((left, head_bottom, right, head_bottom), fill=LINE, width=1)
+
+    for r, week in enumerate(weeks):
+        top = head_bottom + row_h * r
+        d.line((left, top + row_h, right, top + row_h), fill=LINE, width=1)
+        cy = top + row_h * 0.6
+        # 連休は同じ週の中で端の日に丸、間は線でつなぐ
+        runs: list[list[int]] = []
+        for c, day in enumerate(week):
+            if day.month == month and day in closed:
+                if runs and runs[-1][-1] == c - 1:
+                    runs[-1].append(c)
+                else:
+                    runs.append([c])
+        for run in runs:
+            if len(run) > 1:
+                x1, x2 = left + col_w * (run[0] + 0.5), left + col_w * (run[-1] + 0.5)
+                d.line((x1, cy, x2, cy), fill=RED, width=3)
+            for c in {run[0], run[-1]}:
+                cx = left + col_w * (c + 0.5)
+                d.ellipse((cx - 27, cy - 27, cx + 27, cy + 27), fill=RED)
+                d.text((cx, cy + 1), "休", font=maru(27, "Bold"), fill="white", anchor="mm")
+        for c, day in enumerate(week):
+            if day.month != month:
+                continue
+            x = left + col_w * c
+            color = SUN if c == 0 else SAT if c == 6 else INK
+            d.text((x + 9, top + 40), str(day.day), font=jost(30, 400), fill=color, anchor="ls")
+            if day in hours and day not in closed:
+                o, cl = hours[day]
+                cx = x + col_w / 2
+                d.text((cx, cy - 6), f"{o:%H:%M}", font=jost(22, 500), fill=HOURS, anchor="ms")
+                d.text((cx, cy + 20), f"~{cl:%H:%M}", font=jost(22, 500), fill=HOURS, anchor="ms")
+
+    if message:
+        size = 46
+        while size > 26 and _text_w(d, message, maru(size, "Black"), 4) > right - left - 40:
+            size -= 2
+        _text(d, ((left + right) / 2, (rows_bottom + area_bottom) / 2 + size * 0.36), message, maru(size, "Black"), RED, spacing=4, anchor="ms")
+
+    # 店名（白抜き・うっすら影）
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).text((542, 1282), store_name, font=maru(78, "Black"), fill=(0, 0, 0, 70), anchor="mm")
+    shadow = shadow.filter(ImageFilter.GaussianBlur(4))
+    img = Image.alpha_composite(img, shadow)
+    img = Image.alpha_composite(img, layer)
+    brand = "white" if has_photo else (31, 179, 189)
+    ImageDraw.Draw(img).text((540, 1278), store_name, font=maru(78, "Black"), fill=brand, anchor="mm")
+
+    out = io.BytesIO()
+    img.convert("RGB").save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+def build_month_image(year: int, month: int) -> bytes:
+    """DB の休業日・営業時間の変更日から、その月の画像を作る。"""
+    from calendarapp.models import Calendar, SpecialHours
+    from sakapansite.models import StoreSettings
+
+    store = StoreSettings.get_solo()
+    first = date(year, month, 1)
+    nxt = first + timedelta(days=pycal.monthrange(year, month)[1])
+    until = nxt + timedelta(days=31)
+    closed = set(Calendar.objects.filter(date__gte=first, date__lt=until).values_list("date", flat=True))
+    weekly = store.get_closed_weekday_set()
+    if weekly:
+        day = first
+        while day < until:
+            if day.weekday() in weekly:
+                closed.add(day)
+            day += timedelta(days=1)
+    hours = {
+        h.date: (h.open_time, h.close_time)
+        for h in SpecialHours.objects.filter(date__gte=first, date__lt=nxt)
+    }
+    bg = store.calendar_background.path if store.calendar_background else None
+    return render_schedule_image(
+        year,
+        month,
+        closed,
+        hours,
+        open_time=store.open_time,
+        close_time=store.close_time,
+        store_name=store.store_name,
+        background_path=bg,
+    )
+
+
+def next_month(today: date) -> tuple[int, int]:
+    return (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
+
+
+def send_month_image(year: int, month: int) -> bool:
+    """その月の画像を作って管理者 Discord に送る。Discord 未設定なら False。"""
+    from sakapansite.models import StoreSettings
+    from sakapansite.notifications import send_discord_file
+
+    store = StoreSettings.get_solo()
+    message = (
+        f"【{store.store_name}】{year}年{month}月の営業日カレンダーです。保存してInstagramに投稿してください。\n"
+        "※ 直したいときは、Googleカレンダー「さかぱん営業日」を直してから、管理画面の"
+        "「休業日・臨時休業カレンダー」にある「営業日カレンダー画像をDiscordに送る」を押してください。"
+    )
+    return send_discord_file(message, f"calendar-{year}-{month:02d}.png", build_month_image(year, month))

@@ -51,6 +51,32 @@ def send_discord(subject: str, body: str, *, event: str = "") -> None:
     _post_json(url, payload)
 
 
+def _webhook_url() -> str:
+    url = getattr(settings, "DISCORD_WEBHOOK_URL", "")
+    if url and not url.startswith(("https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/")):
+        raise ValueError("DISCORD_WEBHOOK_URL が Discord の Webhook URL ではありません")
+    return url
+
+
+def send_discord_file(message: str, filename: str, content: bytes, mime: str = "image/png") -> bool:
+    """画像などのファイルを管理者 Discord に投稿する。Discord 未設定なら False。"""
+    import requests
+
+    url = _webhook_url()
+    if not url:
+        return False
+    payload = {"username": "さかぱん cafe 通知", "content": message[:1900], "allowed_mentions": {"parse": []}}
+    resp = requests.post(
+        url,
+        data={"payload_json": json.dumps(payload, ensure_ascii=False)},
+        files={"files[0]": (filename, content, mime)},
+        headers={"User-Agent": "sakapancafe-notifier/1.0"},
+        timeout=20,
+    )
+    resp.raise_for_status()
+    return True
+
+
 def discord_enabled() -> bool:
     return bool(getattr(settings, "DISCORD_WEBHOOK_URL", ""))
 

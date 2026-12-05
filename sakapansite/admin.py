@@ -85,6 +85,7 @@ class StoreSettingsAdmin(admin.ModelAdmin):
                     "regular_closed_weekdays",
                     "temporary_closure_notice",
                     "business_days_notice",
+                    "calendar_background",
                 )
             },
         ),

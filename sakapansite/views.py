@@ -6,7 +6,9 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.views.generic import DetailView, ListView, TemplateView
 
-from calendarapp.models import Calendar, SpecialHours
+from django.db.models import Q
+
+from calendarapp.models import Calendar, ScheduleNews, SpecialHours
 from calendarapp.services import get_closed_dates_in_range, get_day_availability
 from .models import Category, Menu, StoreSettings
 from .notifications import notify_staff
@@ -84,6 +86,17 @@ class IndexView(TemplateView):
             for h in SpecialHours.objects.filter(date__gte=today).order_by("date")[:20]
         ]
 
+        # お知らせ（イベント・新商品など）：終わってから14日までと、60日先まで
+        news_lines = []
+        recent = today - timedelta(days=14)
+        for n in ScheduleNews.objects.filter(
+            Q(end_date__gte=recent) | Q(end_date__isnull=True, date__gte=recent), date__lte=today + timedelta(days=60)
+        ).order_by("date", "id")[:8]:
+            when = f"{n.date.month}月{n.date.day}日（{WEEKDAYS_JA[n.date.weekday()]}）"
+            if n.end_date and n.end_date != n.date:
+                when += f"〜{n.end_date.month}月{n.end_date.day}日（{WEEKDAYS_JA[n.end_date.weekday()]}）"
+            news_lines.append({"when": when, "title": n.title})
+
         closed_dates = get_closed_dates_in_range(store, today, max_date)
         default_date = _find_first_open_date(store)
 
@@ -98,6 +111,7 @@ class IndexView(TemplateView):
                 "upcoming_closures": upcoming_closures,
                 "closure_months": closure_months,
                 "special_hours_lines": special_hours_lines,
+                "news_lines": news_lines,
                 "has_schedule_notice": bool(closure_months or special_hours_lines),
                 "today_iso": today.isoformat(),
                 "default_date_iso": default_date.isoformat(),

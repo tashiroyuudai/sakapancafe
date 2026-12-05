@@ -259,6 +259,13 @@ class StoreSettings(models.Model):
         max_length=160,
         default="※価格は変動する場合があります。一部メニューの正式価格は店頭にてご確認ください。",
     )
+    calendar_background = models.ImageField(
+        "営業日カレンダー画像の背景写真",
+        upload_to="calendar_bg/",
+        blank=True,
+        help_text="毎月Discordに送る営業日カレンダー画像の背景です。季節の写真に差し替えると雰囲気が変わります。"
+        "空欄の場合は無地の背景になります。",
+    )
 
     # 席数・予約設定
     seat_total = models.PositiveIntegerField("総席数", default=16)

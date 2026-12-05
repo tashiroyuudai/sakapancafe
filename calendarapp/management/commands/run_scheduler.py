@@ -1,0 +1,72 @@
+"""定期処理を1つのプロセスで回す（docker compose の scheduler サービスで常駐させる）。
+
+- 毎日 7:00 と 19:00: Googleカレンダー「さかぱん営業日」を取り込む
+- 月末の2日前（例: 31日まである月は29日）の 7:10: 来月の営業日カレンダー画像を Discord に送る
+起動直後にも1回取り込む。時刻は settings.TIME_ZONE（日本時間）。
+"""
+import calendar as pycal
+import logging
+import time as pytime
+from pathlib import Path
+
+from django.conf import settings
+from django.core.management.base import BaseCommand
+from django.utils import timezone
+
+logger = logging.getLogger(__name__)
+
+SYNC_TIMES = {(7, 0), (19, 0)}
+IMAGE_TIME = (7, 10)
+IMAGE_DAYS_BEFORE_END = 2
+
+
+def image_day(year: int, month: int) -> int:
+    return pycal.monthrange(year, month)[1] - IMAGE_DAYS_BEFORE_END
+
+
+class Command(BaseCommand):
+    help = "取り込み（朝・夜）と、月末の営業日カレンダー画像の送信を定期的に行う"
+
+    def handle(self, *args, **options):
+        marker = Path(settings.BASE_DIR) / "log" / "schedule_image_sent.txt"
+        marker.parent.mkdir(exist_ok=True)
+        self.stdout.write("scheduler started")
+        self.sync()
+        last_key = None
+        while True:
+            now = timezone.localtime()
+            key = (now.date(), now.hour, now.minute)
+            if key != last_key:
+                last_key = key
+                if (now.hour, now.minute) in SYNC_TIMES:
+                    self.sync()
+                if now.day == image_day(now.year, now.month) and (now.hour, now.minute) >= IMAGE_TIME:
+                    self.send_image(now.date(), marker)
+            pytime.sleep(20)
+
+    def sync(self):
+        from calendarapp.store_calendar import is_enabled, sync_store_calendar
+
+        if not is_enabled():
+            return
+        try:
+            sync_store_calendar()
+            logger.info("store calendar synced")
+        except Exception as exc:
+            logger.error("store calendar sync failed: %s", type(exc).__name__)
+            self.stderr.write(f"store calendar sync failed: {type(exc).__name__}")
+
+    def send_image(self, today, marker: Path):
+        from sakapansite.schedule_image import next_month, send_month_image
+
+        year, month = next_month(today)
+        tag = f"{year}-{month:02d}"
+        if marker.exists() and marker.read_text(encoding="utf-8").strip() == tag:
+            return  # 送信済み（再起動しても二重に送らない）
+        try:
+            if send_month_image(year, month):
+                marker.write_text(tag, encoding="utf-8")
+                self.stdout.write(f"schedule image sent: {tag}")
+        except Exception as exc:
+            logger.error("schedule image send failed: %s", type(exc).__name__)
+            self.stderr.write(f"schedule image send failed: {type(exc).__name__}")

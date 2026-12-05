@@ -448,6 +448,16 @@
         {% elif store.temporary_closure_notice %}
           <div class="policy-banner" style="margin-bottom:14px;">{{ store.temporary_closure_notice|linebreaksbr }}</div>
         {% endif %}
+        {% if news_lines %}
+          <div class="news-block">
+            <p class="schedule-title">お知らせ</p>
+            <ul class="news-list">
+              {% for n in news_lines %}
+                <li><span class="news-when">{{ n.when }}</span>{{ n.title }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
         <div class="link-cards">
           {% if store.instagram_url %}
             <a class="ext-link-card" href="{{ store.instagram_url }}" target="_blank" rel="noopener noreferrer"><span>Instagram</span><span>→</span></a>

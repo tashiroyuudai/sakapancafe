@@ -27,13 +27,14 @@ class Calendar(models.Model):
     SOURCE_CHOICES = [
         ("manual", "手動登録"),
         ("google", "Googleの営業時間から自動同期"),
+        ("gcal", "Googleカレンダー「さかぱん営業日」から自動取り込み"),
     ]
     source = models.CharField(
         verbose_name="登録元",
         max_length=10,
         choices=SOURCE_CHOICES,
         default="manual",
-        help_text="「Google」はGoogleビジネスプロフィールの営業時間から自動登録されたもので、同期のたびに更新されます。",
+        help_text="自動取り込みの日は、取り込みのたびに更新されます（変更・削除は元のGoogleカレンダーで行ってください）。",
     )
 
     class Meta:
@@ -64,8 +65,8 @@ class SpecialHours(models.Model):
         max_length=10,
         choices=Calendar.SOURCE_CHOICES,
         default="manual",
-        help_text="「Google」はGoogleビジネスプロフィールの営業時間から自動登録されたもので、同期のたびに更新されます。"
-        "手動で登録した日は同期で上書きされません。",
+        help_text="自動取り込みの日は、取り込みのたびに更新されます（変更・削除は元のGoogleカレンダーで行ってください）。"
+        "手動で登録した日は上書きされません。",
     )
 
     class Meta:
@@ -81,6 +82,29 @@ class SpecialHours(models.Model):
 
     def __str__(self):
         return f"{self.date:%Y年%m月%d日} {self.open_time:%H:%M}〜{self.close_time:%H:%M}"
+
+
+class ScheduleNews(models.Model):
+    """お知らせ（イベント・新商品など）。トップの「営業日・最新情報」に表示する。"""
+
+    date = models.DateField(verbose_name="日付")
+    end_date = models.DateField(verbose_name="終了日", null=True, blank=True, help_text="複数日にわたる場合だけ入力")
+    title = models.CharField(verbose_name="内容", max_length=120)
+    source = models.CharField(
+        verbose_name="登録元",
+        max_length=10,
+        choices=Calendar.SOURCE_CHOICES,
+        default="manual",
+        help_text="自動取り込みのお知らせは、取り込みのたびに作り直されます（変更・削除は元のGoogleカレンダーで）。",
+    )
+
+    class Meta:
+        ordering = ["date", "id"]
+        verbose_name = "お知らせ（イベント・新商品など）"
+        verbose_name_plural = "お知らせ（イベント・新商品など）"
+
+    def __str__(self):
+        return f"{self.date:%Y年%m月%d日} {self.title}"
 
 
 class Reservation(models.Model):

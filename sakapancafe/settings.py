@@ -153,6 +153,9 @@ GOOGLE_SERVICE_ACCOUNT_FILE = os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", "").
 if GOOGLE_SERVICE_ACCOUNT_FILE and not os.path.isabs(GOOGLE_SERVICE_ACCOUNT_FILE):
     GOOGLE_SERVICE_ACCOUNT_FILE = str(BASE_DIR / GOOGLE_SERVICE_ACCOUNT_FILE)
 
+# お休み・営業時間の変更・お知らせを読み取る Google カレンダー「さかぱん営業日」の ID
+STORE_SCHEDULE_CALENDAR_ID = os.environ.get("STORE_SCHEDULE_CALENDAR_ID", "").strip()
+
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",

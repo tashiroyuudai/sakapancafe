@@ -48,20 +48,20 @@ services:
     depends_on:
       - db
 
-  # Google の営業時間（休業日・特別営業時間）を3時間ごとに同期する仕組み。
-  # 現在は使っていない（休業日・営業時間の変更日は管理画面から手動で登録する運用）。
-  # 使う場合は .env に GOOGLE_PLACES_API_KEY / GOOGLE_PLACE_ID を入れ、下のコメントを外して
-  # docker compose -f docker-compose.pro.yml up -d scheduler
-  # scheduler:
-  #   image: sakapancafe-web:latest  # web と同じイメージを使う（ビルドは web 側で1回）
-  #   env_file: ./.env
-  #   restart: always
-  #   volumes:
-  #     - .:/home/${WORK_USER}/${WORK_DIR}
-  #   command: sh -c "while true; do python manage.py sync_google_hours || true; sleep 10800; done"
-  #   depends_on:
-  #     - web
-  #     - db
+  # 定期処理（日本時間）
+  # - 毎日 7:00 と 19:00 に Google カレンダー「さかぱん営業日」を取り込む（お休み・営業時間の変更・お知らせ）
+  # - 月末の2日前の 7:10 に、来月の営業日カレンダー画像を Discord に送る
+  # コードを更新したら web と一緒に作り直す: docker compose -f docker-compose.pro.yml up -d --force-recreate scheduler
+  scheduler:
+    image: sakapancafe-web:latest  # web と同じイメージを使う（ビルドは web 側で1回）
+    env_file: ./.env
+    restart: always
+    volumes:
+      - .:/home/${WORK_USER}/${WORK_DIR}
+    command: python manage.py run_scheduler
+    depends_on:
+      - web
+      - db
 
   db:
     image: postgres:15

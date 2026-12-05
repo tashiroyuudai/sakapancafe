@@ -13,6 +13,7 @@ from .notifications import notify_staff
 from .sanitize import clean_line, clean_text, discord_escape
 from .security import check_rate_limit, get_client_ip, parse_json_body, verify_honeypot, verify_turnstile
 
+WEEKDAYS_JA = "月火水木金土日"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"^[0-9+\-()\s]{0,30}$")
 
@@ -49,33 +50,25 @@ class IndexView(TemplateView):
         used_cat_ids = {m.category_id for m in main_menus}
         categories = Category.objects.filter(id__in=used_cat_ids).order_by("sort_order", "id")
 
+        # お休み・営業時間変更のお知らせ（月ごとにまとめた文字列で渡す）
         upcoming_closures = list(
-            Calendar.objects.filter(
-                date__gte=today,
-                is_temporary=True,
-            ).order_by("date")[:8]
+            Calendar.objects.filter(date__gte=today, is_temporary=True).order_by("date")[:40]
         )
-        # お知らせ欄: お休みの日と営業時間が変わる日を日付順にまとめる
-        generic_reasons = {"", "休業日", "臨時休業", "店休日", "定休日", "お休み"}
-        schedule_notices = [
-            {
-                "date": c.date,
-                "kind": "closed",
-                "label": "お休み",
-                "detail": "" if c.reason.strip() in generic_reasons else c.reason.strip(),
-            }
-            for c in upcoming_closures
-        ] + [
-            {
-                "date": h.date,
-                "kind": "hours",
-                "label": f"{h.open_time:%H:%M}〜{h.close_time:%H:%M} 営業",
-                "detail": "",
-            }
-            for h in SpecialHours.objects.filter(date__gte=today).order_by("date")[:8]
+        closure_months = []
+        for c in upcoming_closures:
+            label = f"{c.date.year}年{c.date.month}月"
+            day = f"{c.date.day}（{WEEKDAYS_JA[c.date.weekday()]}）"
+            if closure_months and closure_months[-1]["label"] == label:
+                closure_months[-1]["day_list"].append(day)
+            else:
+                closure_months.append({"label": label, "day_list": [day]})
+        for m in closure_months:
+            m["days"] = "、".join(m.pop("day_list"))
+        special_hours_lines = [
+            f"{h.date.year}年{h.date.month}月{h.date.day}日（{WEEKDAYS_JA[h.date.weekday()]}）"
+            f"{h.open_time:%H:%M}〜{h.close_time:%H:%M}営業"
+            for h in SpecialHours.objects.filter(date__gte=today).order_by("date")[:20]
         ]
-        schedule_notices.sort(key=lambda n: n["date"])
-        schedule_notices = schedule_notices[:8]
 
         closed_dates = get_closed_dates_in_range(store, today, max_date)
         default_date = _find_first_open_date(store)
@@ -88,8 +81,9 @@ class IndexView(TemplateView):
                 "set_menus": set_menus,
                 "pickup_menus": pickup_menus,
                 "upcoming_closures": upcoming_closures,
-                "schedule_notices": schedule_notices,
-                "has_hours_notice": any(n["kind"] == "hours" for n in schedule_notices),
+                "closure_months": closure_months,
+                "special_hours_lines": special_hours_lines,
+                "has_schedule_notice": bool(closure_months or special_hours_lines),
                 "today_iso": today.isoformat(),
                 "default_date_iso": default_date.isoformat(),
                 "max_date_iso": max_date.isoformat(),

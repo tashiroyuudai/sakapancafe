@@ -1,0 +1,29 @@
+{# お休み・営業時間変更のお知らせ（ファーストビュー下と「営業日・最新情報」で共通） #}
+<div class="schedule-notice">
+  {% if closure_months %}
+    <div class="schedule-block">
+      <p class="schedule-title">お休みのお知らせ</p>
+      <ul class="schedule-list">
+        {% for m in closure_months %}
+          <li>{{ m.label }}：{{ m.days }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+  {% if special_hours_lines %}
+    <div class="schedule-block">
+      <p class="schedule-title">営業時間変更のお知らせ</p>
+      <ul class="schedule-list">
+        {% for line in special_hours_lines %}
+          <li>{{ line }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+  {% if store.temporary_closure_notice %}
+    <p class="schedule-extra">{{ store.temporary_closure_notice|linebreaksbr }}</p>
+  {% endif %}
+  <p class="schedule-note">
+    ※ 予定が変更になる場合もあります。{% if special_hours_lines %}その都度掲載しますのでご確認お願いします。{% endif %}
+  </p>
+</div>

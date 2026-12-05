@@ -57,18 +57,8 @@
 <div class="notice-strip edge-top">
   <div class="container notice-strip-inner">
     <div class="notice-main">
-      {% if schedule_notices %}
-        <span class="notice-badge notice-badge-alert">{% if has_hours_notice %}お休み・営業時間のお知らせ{% else %}お休みのお知らせ{% endif %}</span>
-        {% if store.temporary_closure_notice %}<span class="notice-text">{{ store.temporary_closure_notice }}</span>{% endif %}
-        <ul class="notice-chips">
-          {% for n in schedule_notices %}
-            <li class="notice-chip is-{{ n.kind }}">
-              <span class="chip-date">{{ n.date|date:"n月j日" }}<small>({{ n.date|date:"D" }})</small></span>
-              <span class="chip-tag">{{ n.label }}</span>
-              {% if n.detail %}<span class="chip-detail">{{ n.detail }}</span>{% endif %}
-            </li>
-          {% endfor %}
-        </ul>
+      {% if has_schedule_notice %}
+        {% include "_schedule_notice.html" %}
       {% else %}
         <span class="notice-badge">営業案内</span>
         {% if store.temporary_closure_notice %}{{ store.temporary_closure_notice }}{% else %}{{ store.business_days_notice }}{% endif %}
@@ -457,22 +447,10 @@
       <div class="info-card">
         <h3 style="margin:0 0 10px;font-size:1.08rem;">営業日・最新情報</h3>
         <p style="margin:0 0 12px;color:var(--ink-muted);">{{ store.business_days_notice|linebreaksbr }}</p>
-        {% if store.temporary_closure_notice or schedule_notices %}
-          <div class="policy-banner" style="margin-bottom:14px;">
-            <strong>{% if has_hours_notice %}お休み・営業時間の変更：{% else %}お休みの日：{% endif %}</strong>
-            {% if store.temporary_closure_notice %}{{ store.temporary_closure_notice|linebreaksbr }}{% endif %}
-            {% if schedule_notices %}
-              <ul class="notice-chips notice-chips-stack">
-                {% for n in schedule_notices %}
-                  <li class="notice-chip is-{{ n.kind }}">
-                    <span class="chip-date">{{ n.date|date:"n月j日" }}<small>({{ n.date|date:"D" }})</small></span>
-                    <span class="chip-tag">{{ n.label }}</span>
-                    {% if n.detail %}<span class="chip-detail">{{ n.detail }}</span>{% endif %}
-                  </li>
-                {% endfor %}
-              </ul>
-            {% endif %}
-          </div>
+        {% if has_schedule_notice %}
+          <div class="schedule-card">{% include "_schedule_notice.html" %}</div>
+        {% elif store.temporary_closure_notice %}
+          <div class="policy-banner" style="margin-bottom:14px;">{{ store.temporary_closure_notice|linebreaksbr }}</div>
         {% endif %}
         <div class="link-cards">
           {% if store.instagram_url %}

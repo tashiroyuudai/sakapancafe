@@ -18,7 +18,8 @@ services:
       - '80:80'
       - '443:443'
     environment:
-      DOMAINS: ${DOMAIN_NAME} -> http://${HTTPS_PORTAL_CONTAINER_NAME}:${NGINX_WATCH_PORT}/
+      # www 付きでアクセスされたら www なしへ転送（www 用の証明書も自動で取得される）
+      DOMAINS: '${DOMAIN_NAME} -> http://${HTTPS_PORTAL_CONTAINER_NAME}:${NGINX_WATCH_PORT}/, www.${DOMAIN_NAME} => https://${DOMAIN_NAME}'
       CLIENT_MAX_BODY_SIZE: 100M
       STAGE: 'production'
     depends_on:

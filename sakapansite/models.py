@@ -132,6 +132,7 @@ class Menu(models.Model):
         "たまご焼きサンド": "tamagoyaki-sand",
         "たまごサンド": "egg-sand",
         "ハンバーガー": "burger",
+        "さかぱんバーガー": "burger",
         "ハニーチーズ": "honey-cheese",
         "グァテマラコーヒー": "coffee",
     }
@@ -186,7 +187,7 @@ class StoreSettings(models.Model):
     )
     postal_code = models.CharField("郵便番号", max_length=20, default="400-0041")
     address = models.CharField("住所", max_length=160, default="山梨県甲府市上石田4-1-32 南西プラザ 2F-1")
-    landmark = models.CharField("場所の目安", max_length=120, default="貢川の朗月堂さん隣、南西プラザ2階")
+    landmark = models.CharField("場所の目安", max_length=120, default="貢川の朗月堂さん駐車場の向いの、南西プラザ2階")
     access_note = models.CharField("交通手段", max_length=120, default="甲府駅から2,306m")
     phone = models.CharField("電話番号", max_length=30, blank=True, default="")
     parking_info = models.CharField("駐車場", max_length=80, default="共用7台")

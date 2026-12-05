@@ -58,10 +58,11 @@ class IndexView(TemplateView):
         pickup_menus = [m for m in non_set if m.is_pickup_eligible]
 
         # 「文字だけの一覧」カテゴリー（ドリンク・デザート）は写真カードと分けて表示する
-        main_menus = [m for m in non_set if not (m.category and m.category.display_style == "list")]
+        # （写真のあるものは、そのカテゴリーでもカードで出す）
+        main_menus = [m for m in non_set if m.shows_as_card]
         used_cat_ids = {m.category_id for m in main_menus}
         categories = Category.objects.filter(id__in=used_cat_ids).order_by("sort_order", "id")
-        list_groups = group_by_category([m for m in non_set if m not in main_menus])
+        list_groups = group_by_category([m for m in non_set if not m.shows_as_card])
 
         # お休み・営業時間変更のお知らせ（月ごとにまとめた文字列で渡す）
         upcoming_closures = list(
@@ -143,9 +144,8 @@ class MenuView(ListView):
         store = StoreSettings.get_solo()
         menus = list(context["menu_items"])
         context["store"] = store
-        groups = group_by_category(menus)
-        context["grouped_menus"] = [g for g in groups if g["category"].display_style != "list"]
-        context["list_groups"] = [g for g in groups if g["category"].display_style == "list"]
+        context["grouped_menus"] = group_by_category([m for m in menus if m.shows_as_card])
+        context["list_groups"] = group_by_category([m for m in menus if not m.shows_as_card])
         return context
 
 

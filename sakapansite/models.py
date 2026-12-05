@@ -135,6 +135,13 @@ class Menu(models.Model):
         "さかぱんバーガー": "burger",
         "ハニーチーズ": "honey-cheese",
         "グァテマラコーヒー": "coffee",
+        "サラダフランス": "salad-france",
+        "さかぱんクラフトコーラ": "craft-cola",
+        "八女抹茶ラテ": "matcha-latte-hot",
+    }
+    # 写真がゆっくり切り替わるメニュー（商品名: [(写真名, ラベル), ...]）
+    FADE_PHOTOS = {
+        "八女抹茶ラテ": [("matcha-latte-hot", "HOT"), ("matcha-latte-ice", "ICE")],
     }
 
     @property
@@ -143,6 +150,20 @@ class Menu(models.Model):
         if self.image:
             return ""
         return self.FALLBACK_PHOTOS.get(self.title, "")
+
+    @property
+    def fade_photos(self) -> list:
+        """切り替え表示する標準写真（画像をアップロードした場合は使わない）。"""
+        if self.image:
+            return []
+        return [{"name": n, "label": label} for n, label in self.FADE_PHOTOS.get(self.title, [])]
+
+    @property
+    def shows_as_card(self) -> bool:
+        """写真付きカードで出すか（文字だけ一覧のカテゴリーでも、写真があればカードにする）。"""
+        if not (self.category and self.category.display_style == "list"):
+            return True
+        return bool(self.image or self.fallback_photo)
 
     @property
     def display_image_url(self) -> str:

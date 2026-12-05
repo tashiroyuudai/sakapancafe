@@ -2207,3 +2207,45 @@ a:hover {
     display: flex;
   }
 }
+
+/* 写真がゆっくり切り替わるメニュー（八女抹茶ラテ：ホット ⇄ アイス） */
+.photo-fade {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.photo-fade-item {
+  position: absolute;
+  inset: 0;
+}
+
+.photo-fade-item + .photo-fade-item {
+  opacity: 0;
+  animation: photo-fade 12s ease-in-out infinite;
+}
+
+.photo-fade-label {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(7, 47, 54, 0.72);
+  color: #fff;
+  font-family: var(--font-serif-en);
+  font-size: 0.78rem;
+  letter-spacing: 0.18em;
+}
+
+@keyframes photo-fade {
+  0%, 38% { opacity: 0; }
+  50%, 88% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-fade-item + .photo-fade-item {
+    animation: none;
+  }
+}

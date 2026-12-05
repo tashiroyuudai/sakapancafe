@@ -4,6 +4,11 @@ static/assets/img/lp/{name}-{width}.webp が存在する。
 """
 
 LP_IMAGES = {
+    "matcha-latte-ice": {"widths": [480, 800, 1200, 1600], "ratio": (2268, 4032)},
+    "matcha-latte-hot": {"widths": [480, 800, 1200, 1600], "ratio": (3024, 4032)},
+    "salad-france": {"widths": [480, 800, 1200, 1600], "ratio": (4032, 3024)},
+    "craft-cola-slide": {"widths": [480, 800, 1200, 1600], "ratio": (3024, 4032)},
+    "craft-cola": {"widths": [480, 800, 1200, 1600], "ratio": (3024, 4032)},
     "hero-seat": {"widths": [768, 1280, 1920, 2560], "ratio": (4032, 3024)},
     "interior-2": {"widths": [768, 1280, 1920, 2560], "ratio": (4032, 3024)},
     "interior-1": {"widths": [480, 800, 1200, 1600], "ratio": (4032, 3024)},

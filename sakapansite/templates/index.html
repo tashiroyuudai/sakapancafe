@@ -123,8 +123,10 @@
     <figure>{% lp_img 'burger' '自家製バンズのハンバーガー' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure>{% lp_img 'tamagoyaki-sand' 'たまご焼きサンド' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure>{% lp_img 'coffee' 'ロゴ入りコースターとハンドドリップコーヒー' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'craft-cola-slide' 'さかぱんクラフトコーラ' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure>{% lp_img 'ham-cheese-pair' 'ハムチーズサンドとスペシャルハムチーズサンド' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure>{% lp_img 'honey-cheese' 'ハニーチーズトースト' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure>{% lp_img 'salad-france' 'サラダフランス' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure>{% lp_img 'healthy-sand-2' '野菜たっぷりのサンドイッチ' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure>{% lp_img 'egg-sand' 'たまごサンド' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure aria-hidden="true">{% lp_img 'hamburg-sand' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
@@ -133,8 +135,10 @@
     <figure aria-hidden="true">{% lp_img 'burger' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure aria-hidden="true">{% lp_img 'tamagoyaki-sand' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure aria-hidden="true">{% lp_img 'coffee' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'craft-cola-slide' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure aria-hidden="true">{% lp_img 'ham-cheese-pair' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure aria-hidden="true">{% lp_img 'honey-cheese' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
+    <figure aria-hidden="true">{% lp_img 'salad-france' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure aria-hidden="true">{% lp_img 'healthy-sand-2' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
     <figure aria-hidden="true">{% lp_img 'egg-sand' '' sizes='(max-width: 760px) 140px, 300px' %}</figure>
   </div>
@@ -161,19 +165,7 @@
       {% for item in main_menus %}
         <article class="menu-card" data-reveal data-menu-card data-category="cat-{{ item.category_id }}">
           <div class="menu-media">
-            {% if item.image %}
-              <img src="{{ item.image.url }}" alt="{{ item.title }}" loading="lazy" decoding="async">
-            {% elif item.fallback_photo %}
-              {% lp_img item.fallback_photo item.title sizes='(max-width: 760px) 62vw, (max-width: 960px) 46vw, 370px' %}
-            {% else %}
-              <div class="menu-placeholder">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M4 11c0-3.5 3.6-6 8-6s8 2.5 8 6v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5Z"/>
-                  <path d="M4 13h16"/>
-                </svg>
-                <span>{{ item.category.category }}</span>
-              </div>
-            {% endif %}
+            {% include "_menu_photo.html" with sizes="(max-width: 760px) 62vw, (max-width: 960px) 46vw, 370px" %}
             <div class="menu-badges">
               <div>
                 {% if item.badge_text %}

@@ -14,15 +14,7 @@
 
     <div class="info-card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:28px;align-items:center;">
       <div class="menu-media" style="border-radius:10px;">
-        {% if object.image %}
-          <img src="{{ object.image.url }}" alt="{{ object.title }}">
-        {% elif object.fallback_photo %}
-          {% lp_img object.fallback_photo object.title sizes='(max-width: 760px) 92vw, 560px' priority=True %}
-        {% else %}
-          <div class="menu-placeholder">
-            <span>{{ object.category.category }}</span>
-          </div>
-        {% endif %}
+        {% include "_menu_photo.html" with item=object sizes="(max-width: 760px) 92vw, 560px" %}
       </div>
 
       <div>

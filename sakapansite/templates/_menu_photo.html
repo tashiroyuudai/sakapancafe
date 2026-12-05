@@ -1,0 +1,24 @@
+{# メニュー写真：アップロード画像 → 切り替え写真 → 標準写真 → 仮画像 #}
+{% load lp_tags %}
+{% if item.image %}
+  <img src="{{ item.image.url }}" alt="{{ item.title }}" loading="lazy" decoding="async">
+{% elif item.fade_photos %}
+  <div class="photo-fade">
+    {% for p in item.fade_photos %}
+      <div class="photo-fade-item">
+        {% lp_img p.name item.title|add:" "|add:p.label sizes=sizes %}
+        <span class="photo-fade-label">{{ p.label }}</span>
+      </div>
+    {% endfor %}
+  </div>
+{% elif item.fallback_photo %}
+  {% lp_img item.fallback_photo item.title sizes=sizes %}
+{% else %}
+  <div class="menu-placeholder">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 11c0-3.5 3.6-6 8-6s8 2.5 8 6v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5Z"/>
+      <path d="M4 13h16"/>
+    </svg>
+    <span>{{ item.category.category }}</span>
+  </div>
+{% endif %}

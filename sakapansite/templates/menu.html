@@ -21,15 +21,7 @@
           {% for item in group.menus %}
             <article class="menu-card">
               <div class="menu-media">
-                {% if item.image %}
-                  <img src="{{ item.image.url }}" alt="{{ item.title }}" loading="lazy" decoding="async">
-                {% elif item.fallback_photo %}
-                  {% lp_img item.fallback_photo item.title sizes='(max-width: 760px) 62vw, (max-width: 960px) 46vw, 370px' %}
-                {% else %}
-                  <div class="menu-placeholder">
-                    <span>{{ item.category.category }}</span>
-                  </div>
-                {% endif %}
+                {% include "_menu_photo.html" with sizes="(max-width: 760px) 62vw, (max-width: 960px) 46vw, 370px" %}
               </div>
               <div class="menu-body">
                 <div class="menu-head">

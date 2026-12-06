@@ -2,24 +2,27 @@ version: '3'
 
 services:
   https-portal:
-    image: steveltn/https-portal:1.17
+    image: steveltn/https-portal:1  # 1系の最新（2026-12 に 1.17 から更新）
     container_name: ${HTTPS_PORTAL_CONTAINER_NAME}
     env_file: ./.env
     restart: always
     volumes:
       - https-portal-data:/var/lib/https-portal
       - ./nginx/ssl_certs:/var/lib/https-portal
-      - ./nginx/conf.d/${WORK_DIR}.conf:/etc/nginx/conf.d/${WORK_DIR}.conf
-      - ./nginx/script/set-nginx-env:/etc/cont-init.d/set-nginx-env
-      - ./nginx/uwsgi_params:/etc/nginx/uwsgi_params
-      - ./static:/static
-      - ./media:/media
+      # サイト用の nginx 設定。新しい https-portal は起動時に /etc/nginx/conf.d/*.conf を作り直すため、
+      # 別の場所に置いて CUSTOM_NGINX_GLOBAL_HTTP_CONFIG_BLOCK の include で読み込ませる
+      - ./nginx/conf.d/${WORK_DIR}.conf:/etc/nginx/custom/${WORK_DIR}.conf:ro
+      - ./nginx/uwsgi_params:/etc/nginx/uwsgi_params:ro
+      - ./static:/static:ro
+      - ./media:/media:ro
     ports:
       - '80:80'
       - '443:443'
     environment:
       # www 付きでアクセスされたら www なしへ転送（www 用の証明書も自動で取得される）
       DOMAINS: '${DOMAIN_NAME} -> http://${HTTPS_PORTAL_CONTAINER_NAME}:${NGINX_WATCH_PORT}/, www.${DOMAIN_NAME} => https://${DOMAIN_NAME}'
+      REDIRECT_CODE: '301'
+      CUSTOM_NGINX_GLOBAL_HTTP_CONFIG_BLOCK: 'include /etc/nginx/custom/*.conf;'
       CLIENT_MAX_BODY_SIZE: 100M
       STAGE: 'production'
     depends_on:

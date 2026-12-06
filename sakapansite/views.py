@@ -117,7 +117,6 @@ class IndexView(TemplateView):
                 "special_hours_lines": special_hours_lines,
                 "news_lines": news_lines,
                 "press_items": PRESS_ITEMS,
-                "x_handle": (store.x_url or "").rstrip("/").rsplit("/", 1)[-1],
                 "has_schedule_notice": bool(closure_months or special_hours_lines),
                 "today_iso": today.isoformat(),
                 "default_date_iso": default_date.isoformat(),

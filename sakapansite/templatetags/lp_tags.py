@@ -125,3 +125,28 @@ def store_jsonld(context, store):
     # </script> などで抜け出せないようにエスケープ
     payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     return mark_safe(f'<script type="application/ld+json">{payload}</script>')
+
+
+# 外部リンク用の小さなアイコン（SVG を直接埋め込むので外部の読み込みなし）
+_LINE = 'fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"'
+LINK_ICONS = {
+    "instagram": f'<svg viewBox="0 0 24 24" {_LINE}><rect x="3.5" y="3.5" width="17" height="17" rx="5"/>'
+    '<circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1.1" fill="currentColor" stroke="none"/></svg>',
+    "x": '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.9 2h3.4l-7.4 8.5L23.6 22h-6.8l-5.3-6.9L5.4 22H2l7.9-9.1'
+    'L1.5 2h7l4.8 6.3zm-1.2 18h1.9L7.4 3.9h-2z"/></svg>',
+    "facebook": '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 22v-8h2.7l.4-3.2h-3.1V8.8c0-.9.3-1.5 1.6-1.5h1.7'
+    'V4.4c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.5-4 4.1v2.4H7.7V14h2.7v8z"/></svg>',
+    "note": f'<svg viewBox="0 0 24 24" {_LINE}><path d="M14.5 4.5l5 5L9 20H4v-5z"/><path d="M12.5 6.5l5 5"/></svg>',
+    "star": f'<svg viewBox="0 0 24 24" {_LINE}><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8'
+    '-4.3-4.1 5.9-.9z"/></svg>',
+    "fork": f'<svg viewBox="0 0 24 24" {_LINE}><path d="M7 3v7M4.5 3v4.5a2.5 2.5 0 0 0 5 0V3M7 10v11"/>'
+    '<path d="M17.5 21V3c-2.2 1.6-3.3 4.4-3.3 7.5 0 1.6.9 2.5 3.3 2.5"/></svg>',
+    "pin": f'<svg viewBox="0 0 24 24" {_LINE}><path d="M12 21s-7-6.1-7-11.2a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/>'
+    '<circle cx="12" cy="9.8" r="2.6"/></svg>',
+}
+
+
+@register.simple_tag
+def link_icon(name):
+    svg = LINK_ICONS.get(name, "")
+    return mark_safe(f'<span class="ext-link-icon" aria-hidden="true">{svg}</span>') if svg else ""

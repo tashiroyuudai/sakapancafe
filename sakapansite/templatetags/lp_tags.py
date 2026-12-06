@@ -96,7 +96,7 @@ def store_jsonld(context, store):
             "addressCountry": "JP",
         },
         "paymentAccepted": store.payment_info,
-        "priceRange": "￥350〜￥1,300",
+        "priceRange": "￥350〜￥1,100",
         "hasMenu": absolute("/menu"),
         "acceptsReservations": "True",
     }

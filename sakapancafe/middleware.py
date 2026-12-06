@@ -8,13 +8,14 @@ Content-Security-Policy（CSP）: ページで実行してよいスクリプト�
 CSP = "; ".join(
     [
         "default-src 'self'",
-        "script-src 'self' https://challenges.cloudflare.com",
+        # X（旧Twitter）のタイムライン埋め込み用に platform.twitter.com とその配信元を許可
+        "script-src 'self' https://challenges.cloudflare.com https://platform.twitter.com https://cdn.syndication.twimg.com",
         # 画面の一部で style 属性を使っているため、CSS だけはインラインを許可（スクリプトは不可）
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com",
         "img-src 'self' data: https:",
         "connect-src 'self'",
-        "frame-src https://www.google.com https://challenges.cloudflare.com",
+        "frame-src https://www.google.com https://challenges.cloudflare.com https://platform.twitter.com https://syndication.twitter.com",
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",

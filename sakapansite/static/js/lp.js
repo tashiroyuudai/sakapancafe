@@ -749,4 +749,42 @@
         });
     });
   }
+
+  // X（旧Twitter）の公式タイムライン埋め込み。
+  // 欄の近くまでスクロールされたときに初めて X のスクリプトを読み込む（トップの表示を遅くしない）。
+  // ログインしていない人には何も出ないことがあるので、10秒たっても表示されなければ枠ごと隠す
+  // （上の「最新の投稿を見る」ボタンは常に残る）。
+  const xBox = document.querySelector("[data-x-timeline]");
+  if (xBox) {
+    const loadX = function () {
+      const s = document.createElement("script");
+      s.src = "https://platform.twitter.com/widgets.js";
+      s.async = true;
+      s.charset = "utf-8";
+      s.onerror = function () {
+        xBox.hidden = true;
+      };
+      document.body.appendChild(s);
+      window.setTimeout(function () {
+        const frame = xBox.querySelector("iframe");
+        if (!frame || frame.offsetHeight < 120) {
+          xBox.hidden = true;
+        }
+      }, 10000);
+    };
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver(
+        function (entries) {
+          if (entries.some(function (e) { return e.isIntersecting; })) {
+            io.disconnect();
+            loadX();
+          }
+        },
+        { rootMargin: "300px" }
+      );
+      io.observe(xBox);
+    } else {
+      loadX();
+    }
+  }
 })();

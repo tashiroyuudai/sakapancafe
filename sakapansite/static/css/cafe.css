@@ -1807,6 +1807,63 @@ a:hover {
   color: #fff;
 }
 
+.reviews-grid-second {
+  margin-top: 28px;
+}
+
+.link-cards-single {
+  grid-template-columns: 1fr;
+}
+
+.x-timeline {
+  margin-top: 14px;
+  min-height: 120px;
+  max-height: 540px;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+
+.x-timeline > a {
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+.press-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.press-list a {
+  display: block;
+  padding: 14px 18px;
+  background: var(--bg-white);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+}
+
+.press-list a:hover {
+  border-color: var(--turq-strong);
+}
+
+.press-media {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--turq-strong);
+  margin-bottom: 4px;
+}
+
+.press-title {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
 .closure-list {
   margin: 6px 0 0;
   padding-left: 1.2em;

@@ -12,6 +12,7 @@ from calendarapp.models import Calendar, ScheduleNews, SpecialHours
 from calendarapp.services import get_closed_dates_in_range, get_day_availability
 from .models import Category, Menu, StoreSettings
 from .notifications import notify_staff
+from .press import PRESS_ITEMS
 from .sanitize import clean_line, clean_text, discord_escape
 from .security import check_rate_limit, get_client_ip, parse_json_body, verify_honeypot, verify_turnstile
 
@@ -115,6 +116,8 @@ class IndexView(TemplateView):
                 "closure_months": closure_months,
                 "special_hours_lines": special_hours_lines,
                 "news_lines": news_lines,
+                "press_items": PRESS_ITEMS,
+                "x_handle": (store.x_url or "").rstrip("/").rsplit("/", 1)[-1],
                 "has_schedule_notice": bool(closure_months or special_hours_lines),
                 "today_iso": today.isoformat(),
                 "default_date_iso": default_date.isoformat(),

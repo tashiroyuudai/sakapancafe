@@ -1,5 +1,5 @@
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from django.conf import settings
 from django.http import JsonResponse
 from django.utils import timezone
@@ -67,8 +67,11 @@ class IndexView(TemplateView):
         list_groups = group_by_category([m for m in non_set if not m.shows_as_card])
 
         # お休み・営業時間変更のお知らせ（月ごとにまとめた文字列で渡す）
+        # 表示するのは今日から来月末まで（過ぎた日と再来月以降は出さない）
+        nm_year, nm_month = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
+        after_next = date(nm_year + 1, 1, 1) if nm_month == 12 else date(nm_year, nm_month + 1, 1)
         upcoming_closures = list(
-            Calendar.objects.filter(date__gte=today, is_temporary=True).order_by("date")[:40]
+            Calendar.objects.filter(date__gte=today, date__lt=after_next, is_temporary=True).order_by("date")[:40]
         )
         closure_months = []
         for c in upcoming_closures:
@@ -83,7 +86,7 @@ class IndexView(TemplateView):
         special_hours_lines = [
             f"{h.date.year}年{h.date.month}月{h.date.day}日（{WEEKDAYS_JA[h.date.weekday()]}）"
             f"{h.open_time:%H:%M}〜{h.close_time:%H:%M}営業"
-            for h in SpecialHours.objects.filter(date__gte=today).order_by("date")[:20]
+            for h in SpecialHours.objects.filter(date__gte=today, date__lt=after_next).order_by("date")[:20]
         ]
 
         # お知らせ（イベント・新商品など）：終わってから14日までと、60日先まで

@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% load lp_tags %}
 
-{% block title %}{{ object.title }}｜{{ store.store_name }}{% endblock %}
+{% block title %}{{ object.title }}｜{{ store.store_name }}（甲府市）{% endblock %}
+{% block meta_description %}{{ object.title }}{% if object.is_price_confirmed %}（{{ object.display_price }}・税込）{% endif %}。{{ object.body|striptags|truncatechars:90 }}山梨県甲府市上石田のサンドイッチ専門店・カフェ「{{ store.store_name }}」のメニューです。{% endblock %}
+{% block og_title %}{{ object.title }}｜{{ store.store_name }}{% endblock %}
 
 {% block content %}
 <section class="section section-kraft">

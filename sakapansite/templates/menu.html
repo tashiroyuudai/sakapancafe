@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% load lp_tags %}
 
-{% block title %}メニュー一覧｜{{ store.store_name }}{% endblock %}
+{% block title %}メニュー・価格｜{{ store.store_name }}（甲府市のサンドイッチ専門店・カフェ）{% endblock %}
+{% block meta_description %}{{ store.store_name }}（山梨県甲府市上石田・南西プラザ2F）のメニュー一覧。手作りパンのサンドイッチ、自家製バンズのハンバーガー、ハンドドリップコーヒー、手作りアイスなどの価格（税込）をご覧いただけます。{% endblock %}
+{% block og_title %}メニュー・価格｜{{ store.store_name }}{% endblock %}
 
 {% block content %}
 <section class="section section-kraft">

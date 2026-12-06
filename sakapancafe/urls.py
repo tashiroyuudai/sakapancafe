@@ -1,11 +1,30 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.contrib.sitemaps.views import sitemap
+from django.http import HttpResponse
 from django.templatetags.static import static as static_url
 from django.urls import include, path
 from django.views.generic import RedirectView
 
+from sakapansite.sitemaps import SITEMAPS
+
+ROBOTS_TXT = """User-agent: *
+Disallow: /api/
+Allow: /
+
+Sitemap: https://sakapancafe.com/sitemap.xml
+"""
+
+
+def robots_txt(request):
+    return HttpResponse(ROBOTS_TXT, content_type="text/plain; charset=utf-8")
+
+
 urlpatterns = [
+    # 検索エンジン向け（ページ一覧と、見に来てよい範囲）
+    path("sitemap.xml", sitemap, {"sitemaps": SITEMAPS}, name="sitemap"),
+    path("robots.txt", robots_txt),
     path(settings.ADMIN_URL, admin.site.urls),
     # ブラウザや検索エンジンがサイト直下に探しに来るファビコン
     path("favicon.ico", RedirectView.as_view(url=static_url("assets/favicon.ico"), permanent=True)),

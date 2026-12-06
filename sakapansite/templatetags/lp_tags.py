@@ -86,15 +86,33 @@ def store_jsonld(context, store):
             absolute(_variant("hamburg-sand", 1200)),
             absolute(_variant("interior-1", 1200)),
         ],
-        "servesCuisine": ["サンドイッチ", "カフェ"],
+        "servesCuisine": ["サンドイッチ", "ハンバーガー", "コーヒー", "カフェ"],
         "address": {
             "@type": "PostalAddress",
             "postalCode": store.postal_code,
+            "addressRegion": "山梨県",
+            "addressLocality": "甲府市",
             "streetAddress": store.address,
             "addressCountry": "JP",
         },
         "paymentAccepted": store.payment_info,
+        "priceRange": "￥350〜￥1,300",
+        "hasMenu": absolute("/menu"),
+        "acceptsReservations": "True",
     }
+    # 営業時間（固定の休業曜日以外は毎日。臨時休業はサイトの「お休みのお知らせ」とGoogleマップで案内）
+    days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    closed = store.get_closed_weekday_set()
+    open_days = [d for i, d in enumerate(days) if i not in closed]
+    if open_days and store.open_time and store.close_time:
+        data["openingHoursSpecification"] = [
+            {
+                "@type": "OpeningHoursSpecification",
+                "dayOfWeek": open_days,
+                "opens": store.open_time.strftime("%H:%M"),
+                "closes": store.close_time.strftime("%H:%M"),
+            }
+        ]
     if store.google_maps_link:
         data["hasMap"] = store.google_maps_link
     same_as = [

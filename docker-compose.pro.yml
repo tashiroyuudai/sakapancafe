@@ -2,7 +2,7 @@ version: '3'
 
 services:
   https-portal:
-    image: steveltn/https-portal:1.17
+    image: steveltn/https-portal:1  # 1系の最新（2026-12 に 1.17 から更新）
     container_name: ${HTTPS_PORTAL_CONTAINER_NAME}
     env_file: ./.env
     restart: always

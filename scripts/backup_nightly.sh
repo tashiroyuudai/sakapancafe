@@ -28,3 +28,4 @@ gpg --batch --yes --trust-model always -r "$KEY" -o "$OUT/sakapancafe-$STAMP.tar
   || fail "暗号化に失敗しました"
 find "$OUT" -name 'sakapancafe-*.tar.gz.gpg' -mtime +6 -delete
 date '+%Y-%m-%d %H:%M' > "$OUT/last_success.txt"
+date --iso-8601=seconds > log/status_backup.txt

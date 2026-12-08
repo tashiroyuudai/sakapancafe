@@ -7,10 +7,12 @@ from django.templatetags.static import static as static_url
 from django.urls import include, path
 from django.views.generic import RedirectView
 
+from sakapansite.health import healthz
 from sakapansite.sitemaps import SITEMAPS
 
 ROBOTS_TXT = """User-agent: *
 Disallow: /api/
+Disallow: /healthz
 Allow: /
 
 Sitemap: https://sakapancafe.com/sitemap.xml
@@ -25,6 +27,8 @@ urlpatterns = [
     # 検索エンジン向け（ページ一覧と、見に来てよい範囲）
     path("sitemap.xml", sitemap, {"sitemaps": SITEMAPS}, name="sitemap"),
     path("robots.txt", robots_txt),
+    # 外部の見張りサービス用（DB と定期処理が動いていれば ok）
+    path("healthz", healthz),
     path(settings.ADMIN_URL, admin.site.urls),
     # ブラウザや検索エンジンがサイト直下に探しに来るファビコン
     path("favicon.ico", RedirectView.as_view(url=static_url("assets/favicon.ico"), permanent=True)),

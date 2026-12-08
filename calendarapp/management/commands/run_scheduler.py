@@ -3,6 +3,8 @@
 - 毎日 7:00 と 19:00: Googleカレンダー「さかぱん営業日」を取り込み、Googleマップの特別営業時間にも反映する
 - 月末の3日前の 10:00: 「明日がカレンダー発行日です」の予告を Discord に送る
 - 月末の2日前（例: 31日まである月は29日）の 7:10: 来月の営業日カレンダー画像を Discord に送る
+- 毎朝 8:00: 健康診断（証明書・ディスク・メモリ・バックアップ・取り込み）。問題があるときだけ開発者の Discord へ
+- 5分ごと: 動いている印（heartbeat）を残す。見張り用ページ /healthz がこれを見る
 起動直後にも1回取り込む。時刻は settings.TIME_ZONE（日本時間）。
 """
 import calendar as pycal
@@ -20,6 +22,7 @@ SYNC_TIMES = {(7, 0), (19, 0)}
 IMAGE_TIME = (7, 10)
 IMAGE_DAYS_BEFORE_END = 2
 REMINDER_TIME = (10, 0)
+HEALTH_TIME = (8, 0)
 
 
 def image_day(year: int, month: int) -> int:
@@ -34,6 +37,9 @@ class Command(BaseCommand):
         reminder_marker = Path(settings.BASE_DIR) / "log" / "schedule_reminder_sent.txt"
         marker.parent.mkdir(exist_ok=True)
         self.stdout.write("scheduler started")
+        from sakapansite.health import mark
+
+        mark("heartbeat")
         self.sync()
         last_key = None
         while True:
@@ -41,6 +47,10 @@ class Command(BaseCommand):
             key = (now.date(), now.hour, now.minute)
             if key != last_key:
                 last_key = key
+                if now.minute % 5 == 0:
+                    mark("heartbeat")
+                if (now.hour, now.minute) == HEALTH_TIME:
+                    self.health_check()
                 if (now.hour, now.minute) in SYNC_TIMES:
                     self.sync()
                 if now.day == image_day(now.year, now.month) - 1 and (now.hour, now.minute) >= REMINDER_TIME:
@@ -57,6 +67,9 @@ class Command(BaseCommand):
         try:
             sync_store_calendar()
             logger.info("store calendar synced")
+            from sakapansite.health import mark
+
+            mark("calendar_sync")
         except Exception as exc:
             logger.error("store calendar sync failed: %s", type(exc).__name__)
             self.stderr.write(f"store calendar sync failed: {type(exc).__name__}")
@@ -70,12 +83,31 @@ class Command(BaseCommand):
             return
         try:
             plan = gbp_hours.sync_gbp_hours()
+            from sakapansite.health import mark
+
+            mark("gbp_sync")
             if plan.changed:
                 self.stdout.write(f"gbp hours updated: +{len(plan.added)} -{len(plan.removed)}")
         except Exception as exc:
             logger.error("gbp hours sync failed: %s", type(exc).__name__)
             self.stderr.write(f"gbp hours sync failed: {type(exc).__name__}")
             gbp_hours.notify_failure(f"エラーの種類: {type(exc).__name__}")
+
+    def health_check(self):
+        try:
+            from sakapansite.health import daily_problems
+
+            problems = daily_problems()
+            if problems:
+                from sakapansite.models import StoreSettings
+                from sakapansite.notifications import send_discord
+
+                store = StoreSettings.get_solo()
+                body = "\n".join(f"・{p}" for p in problems)
+                send_discord(f"【{store.store_name}】毎朝の健康診断で問題が見つかりました（要確認）", body, event="alert")
+        except Exception as exc:
+            logger.error("health check failed: %s", type(exc).__name__)
+            self.stderr.write(f"health check failed: {type(exc).__name__}")
 
     def send_image(self, today, marker: Path):
         from sakapansite.schedule_image import next_month, send_month_image

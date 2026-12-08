@@ -32,6 +32,7 @@ MORNING_RE = re.compile(r"朝(\d{1,2})(?::(\d{2}))?")
 HELP_OWNER = (
     "さかぱん cafe 管理専用LINEです。\n"
     "新しい予約やお問い合わせは、ここにお知らせが届きます。\n"
+    "お知らせの下のボタン（受ける／お断りする・返信する）から、お客様にメールで返事ができます。送る前に、メールの全文を確認できます。\n"
     "下のメニューの「予約確認」で、今日から7日間の予約を見られます。"
 )
 HELP_DEVELOPER = (
@@ -105,7 +106,11 @@ def handle_event(event: dict) -> None:
         return
     if kind == "postback":
         if user is not None:
-            _postback(user, (event.get("postback") or {}).get("data", ""), token)
+            from . import flow
+
+            data = (event.get("postback") or {}).get("data", "")
+            if not flow.handle_postback(user, data, token):
+                _postback(user, data, token)
         return
     if kind != "message" or (event.get("message") or {}).get("type") != "text":
         return
@@ -113,7 +118,10 @@ def handle_event(event: dict) -> None:
     text = (event["message"].get("text") or "").strip()
     if user is None:
         _try_register(user_id, text, token)
-    else:
+        return
+    from . import flow
+
+    if not flow.handle_text(user, text, token):  # 追記・返信の文章を待っているとき
         _command(user, text, token)
 
 

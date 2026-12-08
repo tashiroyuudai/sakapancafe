@@ -61,6 +61,7 @@ def event_title(reservation) -> str:
 # Google カレンダー上の既存の説明欄からこの部分を引き継ぐ。
 CUSTOMER_MARKER = "――― お客様情報 ―――"
 CUSTOMER_MISSING = "（お客様情報はこの予定に記録がありません。Discord の受付通知をご確認ください）"
+CUSTOMER_PURGED = "（お客様情報は削除済み）"
 
 
 def customer_block(customer: dict | None) -> str:
@@ -71,8 +72,8 @@ def customer_block(customer: dict | None) -> str:
 
     lines = [
         f"お名前: {esc(customer.get('name'))} 様",
-        f"電話番号: {esc(customer.get('phone'))}",
-        f"メール: {esc(customer.get('email')) or '未入力'}",
+        f"メール: {esc(customer.get('email'))}",
+        f"電話番号: {esc(customer.get('phone')) or '未入力'}",
     ]
     if customer.get("note"):
         lines += ["備考:", esc(customer["note"])]
@@ -173,6 +174,22 @@ def sync_reservation(reservation, store=None, customer: dict | None = None) -> s
     type(reservation).objects.filter(pk=reservation.pk).update(google_event_id=event_id)
     reservation.google_event_id = event_id
     return "created"
+
+
+def purge_customer(reservation, store=None) -> str:
+    """予定の説明欄からお客様情報を消す（予約日の翌日に呼ぶ）。戻り値: "purged" / "skipped"。失敗は例外。"""
+    if not is_enabled() or not reservation.google_event_id:
+        return "skipped"
+    session = _session()
+    current = session.get(_events_url(reservation.google_event_id), timeout=10)
+    if current.status_code in (404, 410):
+        return "skipped"
+    current.raise_for_status()
+    body = current.json()
+    body["description"] = event_description(reservation, CUSTOMER_PURGED)
+    res = session.put(_events_url(reservation.google_event_id), json=body, timeout=10)
+    res.raise_for_status()
+    return "purged"
 
 
 def safe_sync_reservation(reservation, store=None, customer: dict | None = None) -> str:

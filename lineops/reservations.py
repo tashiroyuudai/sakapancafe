@@ -1,6 +1,6 @@
 """管理専用LINE で見せる予約の一覧（朝の「本日の予約」と「予約確認」）。
 
-お名前は DB に無いので、Google カレンダーの予約の予定（説明欄）から読み取る。
+お名前は暗号化して保存している連絡先から。無ければ Google カレンダーの予定（説明欄）から読み取る。
 読み取れないときは予約番号だけを出す。
 """
 from __future__ import annotations
@@ -23,8 +23,16 @@ NAME_RE = re.compile(r"お名前:\s*(.+?)\s*様")
 def _names(reservations: list[Reservation]) -> dict[int, str]:
     from calendarapp import google_calendar as gc
 
-    names: dict[int, str] = {}
-    if not gc.is_enabled():
+    from .models import ReservationContact
+
+    # まず暗号化して保存している連絡先から。無い予約（古い予約）だけ Google カレンダーから読む
+    names: dict[int, str] = {
+        c.reservation_id: c.name[:40]
+        for c in ReservationContact.objects.filter(reservation__in=reservations)
+        if c.name
+    }
+    reservations = [r for r in reservations if r.pk not in names]
+    if not reservations or not gc.is_enabled():
         return names
     try:
         session = gc._session()

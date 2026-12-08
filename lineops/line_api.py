@@ -44,11 +44,15 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {settings.LINE_CHANNEL_ACCESS_TOKEN}"}
 
 
-def reply(reply_token: str, texts: list[str]) -> None:
-    """返事を送る（無料枠の数に入らない）。失敗してもログだけ残す。"""
+def as_message(m) -> dict:
+    return {"type": "text", "text": m[:5000]} if isinstance(m, str) else m
+
+
+def reply(reply_token: str, texts: list) -> None:
+    """返事を送る（無料枠の数に入らない）。文字列はテキスト、dict はそのままのメッセージ。失敗してもログだけ残す。"""
     if not reply_token or not texts:
         return
-    body = {"replyToken": reply_token, "messages": [{"type": "text", "text": t[:5000]} for t in texts[:5]]}
+    body = {"replyToken": reply_token, "messages": [as_message(t) for t in texts[:5]]}
     try:
         r = requests.post(f"{API}/message/reply", headers=_headers(), json=body, timeout=10)
         if r.status_code != 200:

@@ -2412,3 +2412,9 @@ a:hover {
   margin-left: 16px;
   text-decoration: underline;
 }
+
+.form-hint {
+  margin: -4px 0 2px;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}

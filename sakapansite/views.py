@@ -239,7 +239,7 @@ def contact_submit_api(request):
     if errors:
         return JsonResponse({"ok": False, "errors": errors}, status=400)
 
-    # お問い合わせは DB に保存せず、管理者 Discord にだけ届ける
+    # お問い合わせは暗号化して保存し（返信用）、返信・対応不要・30日経過で削除する
     store = StoreSettings.get_solo()
     esc = discord_escape
     lines = [
@@ -253,18 +253,24 @@ def contact_submit_api(request):
     lines.extend(f"> {esc(line)}" for line in message.split("\n"))
 
     # まず管理専用LINE（店主）へ。届けられなかったときは Discord へ
-    from lineops.notify import is_test_name, push_text
+    from lineops.flow import inquiry_buttons
+    from lineops.models import Inquiry
+    from lineops.notify import is_test_name, push
 
     line_text = (
         "新しいお問い合わせが届きました。\n\n"
         f"お名前: {name} 様\nメール: {email}\n電話番号: {phone or '未入力'}\n"
         f"受信日時: {timezone.localtime():%Y-%m-%d %H:%M}\n\nお問い合わせ内容:\n{message}"
     )
-    if push_text(line_text, test_only=is_test_name(name)):
+    is_test = is_test_name(name)
+    inquiry = Inquiry.objects.create(name=name, email=email, phone=phone, message=message, is_test=is_test)
+    messages = [{"type": "text", "text": line_text[:5000]}, inquiry_buttons(inquiry.pk)]
+    if push(messages, test_only=is_test):
         notif_status = "sent"
     else:
         notif_status = notify_staff(f"【{store.store_name}】新しいお問い合わせ", "\n".join(lines), event="contact")
     if notif_status == "failed":
+        inquiry.delete()
         return JsonResponse(
             {"ok": False, "errors": {"_form": "通信エラーのため送信できませんでした。時間をおいて再度お試しください。"}},
             status=503,

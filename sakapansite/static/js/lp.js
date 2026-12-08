@@ -160,8 +160,6 @@
     const resErrors = document.getElementById("reservationErrors");
     const resSuccess = document.getElementById("reservationSuccess");
     const resSubmitBtn = document.getElementById("reservationSubmitBtn");
-    const emailLabelBadge = document.getElementById("resEmailBadge");
-    const emailInput = document.getElementById("resEmail");
 
     function setTab(tab) {
       activeTab = tab;
@@ -195,14 +193,6 @@
       }
       renderPickupItems();
 
-      const isEmailReq = tab === "seat" ? cfg.seatEmailRequired : cfg.pickupEmailRequired;
-      if (emailLabelBadge) {
-        emailLabelBadge.textContent = isEmailReq ? "必須" : "任意";
-        emailLabelBadge.className = isEmailReq ? "req-badge" : "opt-badge";
-      }
-      if (emailInput) {
-        emailInput.required = Boolean(isEmailReq);
-      }
       renderSlots(lastDayData);
     }
 

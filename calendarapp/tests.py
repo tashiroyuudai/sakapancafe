@@ -67,7 +67,7 @@ class ReservationApiTests(TestCase):
             "seating_preference": "table",
             "name": "甲府 花子",
             "phone": "090-1234-5678",
-            "email": "",
+            "email": "hanako@example.com",
             "note": "窓際希望",
         }
         res = self.client.post(
@@ -100,6 +100,7 @@ class ReservationApiTests(TestCase):
             "guests": 2,
             "name": "甲府 太郎",
             "phone": "090-0000-0000",
+            "email": "t@example.com",
         }
         res = self.client.post(
             reverse("calendarapp:reservation-submit-api"),
@@ -118,6 +119,7 @@ class ReservationApiTests(TestCase):
             "items": [{"menu_id": self.menu_sold_out.id, "quantity": 1}],
             "name": "受取 テスト",
             "phone": "090-2222-3333",
+            "email": "t@example.com",
         }
         res_bad = self.client.post(
             reverse("calendarapp:reservation-submit-api"),
@@ -134,6 +136,7 @@ class ReservationApiTests(TestCase):
             "items": [{"menu_id": self.menu_a.id, "quantity": 2}],
             "name": "受取 テスト",
             "phone": "090-2222-3333",
+            "email": "t@example.com",
         }
         res_ok = self.client.post(
             reverse("calendarapp:reservation-submit-api"),
@@ -177,6 +180,7 @@ class SeatCapacityAndOrderTests(TestCase):
             "guests": 4,
             "name": "甲府 花子",
             "phone": "090-1234-5678",
+            "email": "t@example.com",
         }
         payload.update(overrides)
         return self.client.post(
@@ -332,6 +336,7 @@ class GoogleCalendarSyncTests(TestCase):
             "guests": 2,
             "name": "甲府 花子",
             "phone": "090-1234-5678",
+            "email": "t@example.com",
             "note": "窓際希望",
         }
         payload.update(overrides)

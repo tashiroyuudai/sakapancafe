@@ -152,8 +152,8 @@ class Reservation(models.Model):
         choices=SEATING_PREFERENCE_CHOICES,
         default="any",
     )
-    # お名前・電話番号・メール・備考などのお客様情報は DB に保存しない。
-    # 受付時に Discord 通知と Google カレンダーの予定（説明欄）へだけ書き込む。
+    # お名前・メール・電話番号・備考などのお客様情報はこの表には入れない。
+    # 返信用に lineops.ReservationContact へ暗号化して保存し、予約日の翌日に削除する。
     status = models.CharField(
         verbose_name="ステータス",
         max_length=16,
@@ -166,6 +166,12 @@ class Reservation(models.Model):
         default="demo",
     )
     created_at = models.DateTimeField(verbose_name="受付日時", default=timezone.now)
+    customer_purged = models.BooleanField(
+        verbose_name="お客様情報を削除済み",
+        default=False,
+        help_text="予約日の翌日に自動で、お客様の連絡先と Google カレンダーの説明欄のお客様情報を削除します。",
+        editable=False,
+    )
     google_event_id = models.CharField(
         verbose_name="Googleカレンダー予定ID",
         max_length=128,

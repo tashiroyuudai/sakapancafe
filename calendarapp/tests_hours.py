@@ -68,7 +68,7 @@ class SpecialHoursTests(TestCase):
         res = self.client.post(
             reverse("calendarapp:reservation-submit-api"),
             data={"reservation_type": "seat", "date": self.short_day.isoformat(), "time_slot": "16:00",
-                  "guests": 2, "name": "甲府 花子", "phone": "090-1234-5678"},
+                  "guests": 2, "name": "甲府 花子", "phone": "090-1234-5678", "email": "h@example.com"},
             content_type="application/json",
         )
         self.assertEqual(res.status_code, 400)

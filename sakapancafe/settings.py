@@ -3,6 +3,7 @@ Django settings for sakapancafe project.
 """
 
 import os
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -59,9 +60,12 @@ def _parse_database_url(url: str) -> dict:
 
 
 _load_dotenv(BASE_DIR / ".env")
+# メール送信（Resend）の設定は secrets/mail.env に置く（.env より後なので .env が優先）
+_load_dotenv(BASE_DIR / "secrets" / "mail.env")
 
 HAS_DATABASE_URL = bool(os.environ.get("DATABASE_URL"))
 DEBUG = _env_bool("DEBUG", not HAS_DATABASE_URL)
+TESTING = len(sys.argv) > 1 and sys.argv[1] == "test"
 
 SECRET_KEY = os.environ.get("SECRET_KEY") or (
     "django-insecure-local-dev-only-sakapancafe" if DEBUG else ""
@@ -235,7 +239,11 @@ EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = _env_bool("EMAIL_USE_TLS", True)
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "noreply@sakapancafe.com")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "さかぱん cafe <info@sakapancafe.com>")
+EMAIL_TIMEOUT = 15
+
+# お客様の連絡先を暗号化する鍵（Fernet）。SECRET_KEY とは別にし、本番では必須
+CONTACT_ENCRYPTION_KEY = os.environ.get("CONTACT_ENCRYPTION_KEY", "").strip()
 EMAIL_BACKEND = (
     "django.core.mail.backends.smtp.EmailBackend"
     if EMAIL_HOST

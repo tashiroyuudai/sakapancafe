@@ -268,7 +268,7 @@ def validate_and_create_reservation(
 
     date_str = str(data.get("date", "")).strip()[:10]
     time_str = str(data.get("time_slot", "")).strip()[:5]
-    # お客様情報は整形・無害化してから使い、DB には保存しない
+    # お客様情報は整形・無害化してから使う。DB には暗号化して保存し、予約日の翌日に消す
     name = clean_line(data.get("name"), 80)
     phone = clean_line(data.get("phone"), 20)
     email = clean_line(data.get("email"), 254)
@@ -297,15 +297,11 @@ def validate_and_create_reservation(
     elif len(name) > 80:
         errors["name"] = "お名前は80文字以内で入力してください。"
 
-    if not phone:
-        errors["phone"] = "電話番号を入力してください。"
-    elif not PHONE_RE.match(phone):
+    # 連絡はメールで行うため、電話番号は任意（入力された場合だけ形式を確認）
+    if phone and not PHONE_RE.match(phone):
         errors["phone"] = "電話番号は数字・ハイフン等で8〜20文字以内で入力してください。"
 
-    email_required = (
-        store_settings.seat_email_required if res_type == "seat" else store_settings.pickup_email_required
-    )
-    if email_required and not email:
+    if not email:
         errors["email"] = "メールアドレスを入力してください。"
     elif email and (len(email) > 254 or not EMAIL_RE.match(email)):
         errors["email"] = "有効なメールアドレス形式で入力してください。"
@@ -426,6 +422,10 @@ def validate_and_create_reservation(
                 price_label = f"{menu_obj.display_price}・税込" if menu_obj.price is not None else menu_obj.display_price
                 items_summary_lines.append(f"・{menu_obj.title} × {qty}（{price_label}）")
 
+        from lineops.models import ReservationContact
+
+        ReservationContact.objects.create(reservation=reservation, name=name, email=email, phone=phone, note=note)
+
     type_label = reservation.get_reservation_type_display()
     esc = discord_escape
     detail_lines = [
@@ -433,8 +433,8 @@ def validate_and_create_reservation(
         f"種別: {type_label}",
         f"日時: {reservation.date:%Y-%m-%d} {reservation.time_slot:%H:%M}",
         f"お名前: {esc(name)} 様",
-        f"電話番号: {esc(phone)}",
-        f"メール: {esc(email) or '未入力'}",
+        f"電話番号: {esc(phone) or '未入力'}",
+        f"メール: {esc(email)}",
     ]
     if res_type == "seat":
         detail_lines.append(f"人数: {reservation.guests}名（{reservation.get_seating_preference_display()}）")
@@ -453,21 +453,25 @@ def validate_and_create_reservation(
 
     subject = f"【{store_settings.store_name}】新しい{type_label}（{reservation.booking_code}）"
     # まず管理専用LINE（店主）へ。届けられなかったとき（店主が未登録・無料枠切れ等）は Discord へ
-    from lineops.notify import is_test_name, push_text
+    from lineops.flow import reservation_buttons
+    from lineops.notify import is_test_name, push
 
     # LINE は Discord 向けの記号の無害化が不要なので、お客様の入力をそのまま並べる
     plain = [
         f"予約番号: {reservation.booking_code}",
         f"日時: {reservation.date:%Y-%m-%d} {reservation.time_slot:%H:%M}",
         f"お名前: {name} 様",
-        f"電話番号: {phone}",
-        f"メール: {email or '未入力'}",
+        f"メール: {email}",
+        f"電話番号: {phone or '未入力'}",
     ]
     plain += [ln for ln in detail_lines[6:] if not ln.startswith("> ") and ln != "備考（お客様の入力）:"]
     if note:
         plain += ["備考:", note]
     line_text = f"新しい{type_label}が入りました。\n\n" + "\n".join(plain)
-    if push_text(line_text, test_only=is_test_name(name)):
+    messages = [{"type": "text", "text": line_text[:5000]}]
+    if reservation.status == "received":
+        messages.append(reservation_buttons(reservation.pk))  # 受ける／お断りする
+    if push(messages, test_only=is_test_name(name)):
         notif_status = "sent"
     else:
         notif_status = notify_staff(subject, "\n".join(detail_lines), event="reservation")
@@ -490,6 +494,20 @@ def validate_and_create_reservation(
 
     reservation.notification_status = notif_status if notif_status != "disabled" else "demo"
     reservation.save(update_fields=["notification_status"])
+    _send_receipt_mail(reservation, name, email, note, store_settings)
     if not configured:
         return reservation, {}, "現在は通知先が未設定のため、店舗への通知は行われていません（テスト環境）。"
     return reservation, {}, "店舗へ通知を送信しました。"
+
+
+def _send_receipt_mail(reservation: Reservation, name: str, email: str, note: str, store_settings: StoreSettings) -> None:
+    """お申し込み直後のお客様へのメール（確認待ちなら「受け付けました」、即確定なら「確定しました」）。"""
+    from lineops import mail
+
+    if not mail.mail_enabled():
+        return
+    if reservation.status == "received":
+        subject, body = mail.received_mail(reservation, name, note, store_settings)
+    else:
+        subject, body = mail.confirmed_mail(reservation, name, note, store_settings)
+    mail.send(email, subject, body)

@@ -3,6 +3,8 @@ from datetime import time
 
 from django.db import models
 
+from .crypto import EncryptedTextField
+
 
 class LineUser(models.Model):
     """システムが認識する LINE の利用者（店主・開発者）。ここにいない人の操作は一切受け付けない。"""
@@ -46,3 +48,59 @@ class LineState(models.Model):
     def get_solo(cls) -> "LineState":
         obj = cls.objects.order_by("id").first()
         return obj or cls.objects.create()
+
+
+# ---- お客様の連絡先（暗号化して保存・期限が来たら削除） -------------------------
+
+class ReservationContact(models.Model):
+    """予約のお客様の連絡先。確定・お断りのメールを送るために一時的に持つ。
+
+    中身はすべて暗号化して保存する。予約日の翌日（お断りの場合は返信直後）に削除する。
+    """
+
+    reservation = models.OneToOneField(
+        "calendarapp.Reservation", on_delete=models.CASCADE, related_name="contact"
+    )
+    name = EncryptedTextField(blank=True, default="")
+    email = EncryptedTextField(blank=True, default="")
+    phone = EncryptedTextField(blank=True, default="")
+    note = EncryptedTextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    stale_alerted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "予約のお客様連絡先（暗号化）"
+        verbose_name_plural = "予約のお客様連絡先（暗号化）"
+
+
+class Inquiry(models.Model):
+    """お問い合わせ。返信するために一時的に持つ。中身は暗号化し、返信・対応不要・30日経過で削除する。"""
+
+
+    name = EncryptedTextField(blank=True, default="")
+    email = EncryptedTextField(blank=True, default="")
+    phone = EncryptedTextField(blank=True, default="")
+    message = EncryptedTextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    stale_alerted_at = models.DateTimeField(null=True, blank=True)
+    is_test = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = "お問い合わせ（暗号化・未対応のもの）"
+        verbose_name_plural = "お問い合わせ（暗号化・未対応のもの）"
+
+
+class Conversation(models.Model):
+    """LINE での「受ける／お断り → 追記 → 確認 → 送信」の途中経過（1人1件・24時間で無効）。"""
+
+    KIND_RESERVATION = "reservation"
+    KIND_INQUIRY = "inquiry"
+
+    user = models.OneToOneField(LineUser, on_delete=models.CASCADE, related_name="conversation")
+    kind = models.CharField(max_length=20)
+    target_id = models.IntegerField()
+    decision = models.CharField(max_length=20, blank=True, default="")  # accept / decline / reply
+    step = models.CharField(max_length=20, default="")  # ask / await_text / preview
+    addendum = EncryptedTextField(blank=True, default="")
+    nonce = models.CharField(max_length=16)
+    expires_at = models.DateTimeField()

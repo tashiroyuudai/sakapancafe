@@ -341,14 +341,15 @@
                 <input type="text" id="resName" name="name" maxlength="80" placeholder="例：山田 花子" required>
               </div>
               <div class="field">
-                <label for="resPhone">電話番号<span class="req-badge">必須</span></label>
-                <input type="tel" id="resPhone" name="phone" maxlength="20" placeholder="例：090-1234-5678" required>
+                <label for="resEmail">メールアドレス<span class="req-badge">必須</span></label>
+                <input type="email" id="resEmail" name="email" maxlength="254" placeholder="example@example.com" required>
               </div>
             </div>
+            <p class="form-hint">ご予約の確定・お断りのご連絡は、このメールアドレスにお送りします。ご連絡先は暗号化して保管し、ご予約日の翌日に削除します（<a href="{% url 'sakapansite:privacy' %}">詳しく</a>）。</p>
 
             <div class="field">
-              <label for="resEmail">メールアドレス<span id="resEmailBadge" class="opt-badge">任意</span></label>
-              <input type="email" id="resEmail" name="email" placeholder="example@example.com">
+              <label for="resPhone">電話番号<span class="opt-badge">任意</span></label>
+              <input type="tel" id="resPhone" name="phone" maxlength="20" placeholder="例：090-1234-5678">
             </div>
 
             <div class="field">

@@ -128,6 +128,10 @@ def daily_problems() -> list[str]:
     except Exception:
         problems.append("LINE の無料枠の確認でエラーが起きました")
 
+    age = _age("purge")
+    if age is None or age > timedelta(hours=30):
+        problems.append("お客様情報の期限切れ削除が30時間以上成功していません（個人情報が残っている可能性）")
+
     if getattr(settings, "GBP_LOCATION", ""):
         age = _age("gbp_sync")
         if age is None or age > timedelta(hours=26):

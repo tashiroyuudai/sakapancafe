@@ -5,6 +5,8 @@
 - 月末の2日前（例: 31日まである月は29日）の 7:10: 来月の営業日カレンダー画像を Discord に送る
 - 毎朝 8:00: 健康診断（証明書・ディスク・メモリ・バックアップ・取り込み）。問題があるときだけ開発者の Discord へ
 - 5分ごと: 動いている印（heartbeat）を残す。見張り用ページ /healthz がこれを見る
+- 毎分: 店主が未対応の予約・お問い合わせの見張り（期限を過ぎたら開発者の Discord へ）
+- 毎日 0:10: 期限が来たお客様情報の削除（予約日の翌日・お問い合わせは30日）
 起動直後にも1回取り込む。時刻は settings.TIME_ZONE（日本時間）。
 """
 import calendar as pycal
@@ -23,6 +25,7 @@ IMAGE_TIME = (7, 10)
 IMAGE_DAYS_BEFORE_END = 2
 REMINDER_TIME = (10, 0)
 HEALTH_TIME = (8, 0)
+PURGE_TIME = (0, 10)
 
 
 def image_day(year: int, month: int) -> int:
@@ -58,6 +61,7 @@ class Command(BaseCommand):
                 if now.day == image_day(now.year, now.month) and (now.hour, now.minute) >= IMAGE_TIME:
                     self.send_image(now.date(), marker)
                 self.morning_list(now)
+                self.owner_tasks(now)
             pytime.sleep(20)
 
     def morning_list(self, now):
@@ -83,6 +87,29 @@ class Command(BaseCommand):
         except Exception as exc:
             logger.error("morning list failed: %s", type(exc).__name__)
             self.stderr.write(f"morning list failed: {type(exc).__name__}")
+
+    def owner_tasks(self, now):
+        from sakapansite.health import last, mark
+
+        try:
+            from lineops.tasks import check_stale
+
+            check_stale()
+        except Exception as exc:
+            logger.error("stale check failed: %s", type(exc).__name__)
+            self.stderr.write(f"stale check failed: {type(exc).__name__}")
+        done = last("purge")
+        if (now.hour, now.minute) < PURGE_TIME or (done and timezone.localtime(done).date() == now.date()):
+            return
+        try:
+            from lineops.tasks import purge
+
+            counts = purge(now.date())
+            mark("purge")
+            self.stdout.write(f"purged: {counts}")
+        except Exception as exc:
+            logger.error("purge failed: %s", type(exc).__name__)
+            self.stderr.write(f"purge failed: {type(exc).__name__}")
 
     def sync(self):
         from calendarapp.store_calendar import is_enabled, sync_store_calendar

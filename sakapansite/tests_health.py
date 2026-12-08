@@ -38,6 +38,7 @@ class HealthTests(TestCase):
     def test_daily_ok_when_all_fresh(self, *_):
         health.mark("backup")
         health.mark("calendar_sync")
+        health.mark("purge")
         self.assertEqual(health.daily_problems(), [])
 
     @mock.patch("sakapansite.health._cert_days_left", return_value=5)

@@ -4,6 +4,7 @@
 # - 復号に必要な秘密鍵は開発者の PC にだけある（サーバーが盗まれてもバックアップは読めない）
 # - 7日より古いものは消す。失敗したら開発者の Discord に知らせる
 set -eu
+umask 077
 cd "$(dirname "$0")/.."
 OUT="$HOME/backups/nightly"
 export GNUPGHOME="$HOME/.backup-gnupg"

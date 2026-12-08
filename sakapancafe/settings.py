@@ -157,6 +157,13 @@ if GOOGLE_SERVICE_ACCOUNT_FILE and not os.path.isabs(GOOGLE_SERVICE_ACCOUNT_FILE
 # お休み・営業時間の変更・お知らせを読み取る Google カレンダー「さかぱん営業日」の ID
 STORE_SCHEDULE_CALENDAR_ID = os.environ.get("STORE_SCHEDULE_CALENDAR_ID", "").strip()
 
+# Google マップ（ビジネスプロフィール）の特別営業時間を自動で合わせる
+# GBP_LOCATION: "locations/数字"、GBP_TOKEN_FILE: scripts/gbp_authorize.py で作ったリフレッシュトークン
+GBP_LOCATION = os.environ.get("GBP_LOCATION", "").strip()
+GBP_TOKEN_FILE = os.environ.get("GBP_TOKEN_FILE", "secrets/gbp_token.json").strip()
+if GBP_TOKEN_FILE and not os.path.isabs(GBP_TOKEN_FILE):
+    GBP_TOKEN_FILE = str(BASE_DIR / GBP_TOKEN_FILE)
+
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",

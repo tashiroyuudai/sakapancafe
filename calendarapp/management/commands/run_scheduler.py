@@ -1,6 +1,6 @@
 """定期処理を1つのプロセスで回す（docker compose の scheduler サービスで常駐させる）。
 
-- 毎日 7:00 と 19:00: Googleカレンダー「さかぱん営業日」を取り込む
+- 毎日 7:00 と 19:00: Googleカレンダー「さかぱん営業日」を取り込み、Googleマップの特別営業時間にも反映する
 - 月末の3日前の 10:00: 「明日がカレンダー発行日です」の予告を Discord に送る
 - 月末の2日前（例: 31日まである月は29日）の 7:10: 来月の営業日カレンダー画像を Discord に送る
 起動直後にも1回取り込む。時刻は settings.TIME_ZONE（日本時間）。
@@ -60,6 +60,22 @@ class Command(BaseCommand):
         except Exception as exc:
             logger.error("store calendar sync failed: %s", type(exc).__name__)
             self.stderr.write(f"store calendar sync failed: {type(exc).__name__}")
+            return  # 取り込めなかったときは Google マップを古い内容で書き換えない
+        self.sync_gbp()
+
+    def sync_gbp(self):
+        from calendarapp import gbp_hours
+
+        if not gbp_hours.is_enabled():
+            return
+        try:
+            plan = gbp_hours.sync_gbp_hours()
+            if plan.changed:
+                self.stdout.write(f"gbp hours updated: +{len(plan.added)} -{len(plan.removed)}")
+        except Exception as exc:
+            logger.error("gbp hours sync failed: %s", type(exc).__name__)
+            self.stderr.write(f"gbp hours sync failed: {type(exc).__name__}")
+            gbp_hours.notify_failure(f"エラーの種類: {type(exc).__name__}")
 
     def send_image(self, today, marker: Path):
         from sakapansite.schedule_image import next_month, send_month_image

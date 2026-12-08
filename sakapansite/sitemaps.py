@@ -9,7 +9,7 @@ class StaticPagesSitemap(Sitemap):
     protocol = "https"
 
     def items(self):
-        return [("sakapansite:index", 1.0, "daily"), ("sakapansite:menu", 0.8, "weekly")]
+        return [("sakapansite:index", 1.0, "daily"), ("sakapansite:menu", 0.8, "weekly"), ("sakapansite:privacy", 0.2, "yearly")]
 
     def location(self, item):
         return reverse(item[0])

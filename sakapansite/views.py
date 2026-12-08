@@ -168,6 +168,15 @@ class MenuView(ListView):
         return context
 
 
+class PrivacyView(TemplateView):
+    template_name = "privacy.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["store"] = StoreSettings.get_solo()
+        return context
+
+
 class DetaView(DetailView):
     template_name = "post.html"
     model = Menu

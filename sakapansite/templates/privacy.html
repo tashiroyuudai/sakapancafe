@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}プライバシーポリシー｜{{ store.store_name }}{% endblock %}
+{% block meta_description %}{{ store.store_name }}のホームページでお預かりする個人情報の取り扱いについて。{% endblock %}
+{% block og_title %}プライバシーポリシー｜{{ store.store_name }}{% endblock %}
+
+{% block content %}
+<section class="section section-kraft">
+  <div class="container privacy-page">
+    <div class="section-header">
+      <span class="kicker">PRIVACY POLICY</span>
+      <h1 class="section-title">プライバシーポリシー</h1>
+      <p class="section-lead">{{ store.store_name }}（以下「当店」）は、このホームページでお預かりする個人情報を、次のとおり取り扱います。</p>
+    </div>
+
+    <div class="info-card privacy-body">
+      <h2>1. お預かりする情報</h2>
+      <p>ご予約・お問い合わせのフォームにご入力いただいた、お名前・電話番号・メールアドレス・ご予約内容・お問い合わせ内容。</p>
+
+      <h2>2. 利用目的</h2>
+      <p>ご予約の確認とご連絡、お問い合わせへの回答のためだけに使います。それ以外の目的には使いません。</p>
+
+      <h2>3. 保管の方法</h2>
+      <p>ご入力いただいた内容は、このホームページのデータベースには保存しません。当店スタッフ専用の予約カレンダー（Google カレンダー）と連絡ツール（Discord）に送り、そこでのみ管理します。ご予約日を過ぎて不要になった情報は、順次削除します。</p>
+
+      <h2>4. 第三者への提供</h2>
+      <p>法令に基づく場合を除き、ご本人の同意なく第三者に提供することはありません。</p>
+
+      <h2>5. ホームページで利用している外部サービス</h2>
+      <ul>
+        <li>Cloudflare Turnstile：フォームへの機械的な送信（スパム）を防ぐために使っています。確認のため、お使いのブラウザの情報が Cloudflare 社に送られます。</li>
+        <li>Google マップ：アクセスの地図を表示するために使っています。地図の表示にともない、Google 社が情報を取得する場合があります。</li>
+        <li>サーバーの記録：不正なアクセスや大量送信を防ぐため、アクセス元の IP アドレスなどを一定期間記録しています。</li>
+      </ul>
+      <p>このホームページでは、広告やアクセス解析のための Cookie は使っていません。フォームの安全な送信のために必要な Cookie のみ使います。</p>
+
+      <h2>6. Google ビジネスプロフィールとの連携</h2>
+      <p>当店は、休業日や営業時間の変更を Google マップの店舗情報に反映するため、Google ビジネスプロフィール API を利用しています。この連携で扱うのは当店自身の店舗情報（営業時間など）だけで、お客さまの Google アカウントの情報を取得・利用することはありません。連携で得た情報を第三者に提供することもありません。</p>
+
+      <h2>7. お問い合わせ・開示や削除のご依頼</h2>
+      <p>個人情報の確認・訂正・削除のご希望は、<a href="{% url 'sakapansite:index' %}#contact">お問い合わせフォーム</a>からご連絡ください。ご本人であることを確認のうえ、対応します。</p>
+
+      <h2>8. 改定</h2>
+      <p>この内容は、必要に応じて改定することがあります。改定後の内容は、このページに掲載した時点から適用します。</p>
+
+      <p class="privacy-meta">制定日：2026年12月8日<br>{{ store.store_name }}　〒{{ store.postal_code }} {{ store.address }}</p>
+    </div>
+  </div>
+</section>
+{% endblock %}

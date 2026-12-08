@@ -2367,3 +2367,48 @@ a:hover {
   font-weight: 700;
   color: var(--turq-strong);
 }
+
+/* =========================================================
+   プライバシーポリシー
+   ========================================================= */
+.privacy-page {
+  max-width: 860px;
+}
+
+.privacy-body h2 {
+  font-family: var(--font-round);
+  color: var(--turq-night);
+  font-size: 1.02rem;
+  margin: 26px 0 8px;
+}
+
+.privacy-body h2:first-child {
+  margin-top: 0;
+}
+
+.privacy-body p,
+.privacy-body li {
+  font-size: 0.9rem;
+  line-height: 1.9;
+}
+
+.privacy-body p {
+  margin: 0 0 8px;
+}
+
+.privacy-body ul {
+  margin: 0 0 8px;
+  padding-left: 1.3em;
+}
+
+.privacy-meta {
+  margin-top: 28px !important;
+  color: var(--ink-muted);
+  font-size: 0.84rem !important;
+}
+
+.footer-bottom a {
+  color: inherit;
+  margin-left: 16px;
+  text-decoration: underline;
+}

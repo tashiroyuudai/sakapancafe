@@ -1,0 +1,137 @@
+"""管理専用LINE の Webhook（LINE からのメッセージの受け口）。
+
+- 署名が正しくないものは 403 で捨てる
+- 登録されていない人には何も返さない（合言葉が正しいときだけ登録して返事する）
+- 合言葉を何度も間違える人は、しばらく受け付けない
+"""
+from __future__ import annotations
+
+import json
+import logging
+import unicodedata
+
+from django.conf import settings
+from django.core.cache import cache
+from django.http import HttpResponse
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
+from . import line_api
+from .models import LineUser
+
+logger = logging.getLogger(__name__)
+
+MAX_BODY = 512 * 1024
+MAX_FAILURES = 5
+LOCK_SECONDS = 60 * 60
+
+HELP_OWNER = "さかぱん cafe 管理専用LINEです。\n新しい予約やお問い合わせは、ここにお知らせが届きます。"
+HELP_DEVELOPER = (
+    "開発者として登録されています。\n"
+    "・テストON：24時間、通知が開発者にも届きます\n"
+    "・テストOFF：テストモードを終わります\n"
+    "・状態：テストモードと登録者の数を表示します"
+)
+
+
+def _dev_alert(subject: str, body: str = "") -> None:
+    try:
+        from sakapansite.models import StoreSettings
+        from sakapansite.notifications import send_discord
+
+        store = StoreSettings.get_solo()
+        send_discord(f"【{store.store_name}】{subject}", body, event="alert")
+    except Exception as exc:
+        logger.error("Discord alert failed: %s", type(exc).__name__)
+
+
+def _short(user_id: str) -> str:
+    return f"…{user_id[-6:]}" if user_id else "?"
+
+
+@csrf_exempt
+@require_POST
+def webhook(request):
+    secret = getattr(settings, "LINE_CHANNEL_SECRET", "")
+    if not line_api.enabled():
+        return HttpResponse(status=503)
+    body = request.body
+    if len(body) > MAX_BODY:
+        return HttpResponse(status=413)
+    if not line_api.verify_signature(secret, body, request.headers.get("X-Line-Signature", "")):
+        return HttpResponse(status=403)
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return HttpResponse(status=400)
+    for event in data.get("events", []):
+        try:
+            handle_event(event)
+        except Exception as exc:  # 1件の失敗で他のイベントを落とさない
+            logger.error("LINE event failed: %s", type(exc).__name__)
+    return HttpResponse("ok")
+
+
+def handle_event(event: dict) -> None:
+    source = event.get("source") or {}
+    if source.get("type") != "user":
+        return  # グループ等は無視
+    user_id = source.get("userId", "")
+    kind = event.get("type")
+    user = line_api.find_user(user_id)
+
+    if kind == "follow":
+        if user is None:
+            _dev_alert("管理専用LINEに、登録されていない人が友だち追加しました", f"ID の末尾: {_short(user_id)}\n合言葉がない限り、何も操作できません。")
+        return
+    if kind == "unfollow":
+        if user is not None:
+            _dev_alert(f"管理専用LINEを{user.get_role_display()}（{user.display_name}）がブロック・削除しました（要確認）", "通知が届かなくなっています。")
+        return
+    if kind != "message" or (event.get("message") or {}).get("type") != "text":
+        return
+
+    text = (event["message"].get("text") or "").strip()
+    token = event.get("replyToken", "")
+    if user is None:
+        _try_register(user_id, text, token)
+    else:
+        _command(user, text, token)
+
+
+def _try_register(user_id: str, text: str, token: str) -> None:
+    lock_key = f"line-reg-fail:{user_id}"
+    failures = cache.get(lock_key, 0)
+    if failures >= MAX_FAILURES:
+        return
+    role = line_api.redeem_code(text)
+    if role is None:
+        cache.set(lock_key, failures + 1, LOCK_SECONDS)
+        if failures + 1 == MAX_FAILURES:
+            _dev_alert("管理専用LINEで合言葉が5回間違えられました", f"ID の末尾: {_short(user_id)}\n1時間受け付けを止めています。")
+        return  # 登録されていない人には何も返さない
+    name = line_api.profile_name(user_id)
+    LineUser.objects.update_or_create(user_id=user_id, defaults={"role": role, "display_name": name, "is_active": True})
+    label = dict(LineUser.ROLE_CHOICES)[role]
+    cache.delete(lock_key)
+    line_api.reply(token, [f"{label}として登録しました。", HELP_OWNER if role == LineUser.ROLE_OWNER else HELP_DEVELOPER])
+    _dev_alert(f"管理専用LINEに{label}が登録されました", f"LINE の表示名: {name or '（取得できず）'}\n心当たりがない場合は、すぐに登録を取り消してください。")
+
+
+def _command(user: LineUser, text: str, token: str) -> None:
+    t = unicodedata.normalize("NFKC", text).replace(" ", "").upper()
+    is_dev = user.role == LineUser.ROLE_DEVELOPER
+    if is_dev and t in ("テストON", "TESTON"):
+        until = timezone.localtime(line_api.set_test_mode(True))
+        line_api.reply(token, [f"テストモードをONにしました（{until:%m/%d %H:%M} に自動でOFFになります）。"])
+    elif is_dev and t in ("テストOFF", "TESTOFF"):
+        line_api.set_test_mode(False)
+        line_api.reply(token, ["テストモードをOFFにしました。"])
+    elif is_dev and t == "状態":
+        owners = LineUser.objects.filter(role=LineUser.ROLE_OWNER, is_active=True).count()
+        devs = LineUser.objects.filter(role=LineUser.ROLE_DEVELOPER, is_active=True).count()
+        mode = "ON" if line_api.test_mode_on() else "OFF"
+        line_api.reply(token, [f"テストモード：{mode}\n登録者：店主 {owners}人・開発者 {devs}人"])
+    elif t in ("ヘルプ", "HELP", "?", "？"):
+        line_api.reply(token, [HELP_DEVELOPER if is_dev else HELP_OWNER])

@@ -96,6 +96,7 @@ INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "sakapansite.apps.SakapansiteConfig",
     "calendarapp.apps.CalendarappConfig",
+    "lineops.apps.LineopsConfig",
 ]
 
 MIDDLEWARE = [
@@ -156,6 +157,10 @@ if GOOGLE_SERVICE_ACCOUNT_FILE and not os.path.isabs(GOOGLE_SERVICE_ACCOUNT_FILE
 
 # お休み・営業時間の変更・お知らせを読み取る Google カレンダー「さかぱん営業日」の ID
 STORE_SCHEDULE_CALENDAR_ID = os.environ.get("STORE_SCHEDULE_CALENDAR_ID", "").strip()
+
+# 管理専用LINE（さかぱん cafe管理専用）の Messaging API
+LINE_CHANNEL_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "").strip()
+LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
 
 # Google マップ（ビジネスプロフィール）の特別営業時間を自動で合わせる
 # GBP_LOCATION: "locations/数字"、GBP_TOKEN_FILE: scripts/gbp_authorize.py で作ったリフレッシュトークン

@@ -38,9 +38,16 @@ def recipients(*, test_only: bool = False) -> list[LineUser]:
     if test_only:
         return list(users.filter(role=LineUser.ROLE_DEVELOPER))
     roles = [LineUser.ROLE_OWNER]
-    if line_api.test_mode_on():
+    # 店主がまだ登録されていない間は、開発者に届ける（開発者が店主へ転送する）
+    if line_api.test_mode_on() or not users.filter(role=LineUser.ROLE_OWNER).exists():
         roles.append(LineUser.ROLE_DEVELOPER)
     return list(users.filter(role__in=roles).order_by("role"))
+
+
+def _counts_as_delivered(user: LineUser, *, test_only: bool, has_owner: bool) -> bool:
+    if test_only or not has_owner:
+        return user.role == LineUser.ROLE_DEVELOPER
+    return user.role == LineUser.ROLE_OWNER
 
 
 def quota() -> tuple[int | None, int]:
@@ -65,7 +72,7 @@ def _dev_alert(subject: str, body: str) -> None:
 
 
 def push(messages: list[dict], *, test_only: bool = False) -> bool:
-    """宛先全員に送る。店主（test_only なら開発者）に1人でも届けば True。"""
+    """宛先全員に送る。店主（test_only か店主未登録なら開発者）に届けば True。"""
     if not line_api.enabled():
         return False
     users = recipients(test_only=test_only)
@@ -82,7 +89,7 @@ def push(messages: list[dict], *, test_only: bool = False) -> bool:
             f"今月の使用数: {used} / {limit} 通\n送れなかった通知は、このあと Discord に届きます。",
         )
         return False
-    target_role = LineUser.ROLE_DEVELOPER if test_only else LineUser.ROLE_OWNER
+    has_owner = any(u.role == LineUser.ROLE_OWNER for u in users)
     delivered = False
     h = {"Authorization": f"Bearer {settings.LINE_CHANNEL_ACCESS_TOKEN}"}
     for user in users:
@@ -90,7 +97,7 @@ def push(messages: list[dict], *, test_only: bool = False) -> bool:
         try:
             r = requests.post(f"{line_api.API}/message/push", headers=h, json=body, timeout=15)
             if r.status_code == 200:
-                delivered = delivered or user.role == target_role
+                delivered = delivered or _counts_as_delivered(user, test_only=test_only, has_owner=has_owner)
             else:
                 logger.error("LINE push failed: %s", r.status_code)
         except requests.RequestException as exc:

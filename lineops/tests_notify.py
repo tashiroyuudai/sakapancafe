@@ -69,8 +69,13 @@ class PushTests(TestCase):
         alert.assert_called_once()
         self.assertEqual(self.sent, [])
 
-    def test_no_owner_falls_back(self):
+    def test_no_owner_goes_to_developer(self):
         LineUser.objects.filter(role=LineUser.ROLE_OWNER).update(is_active=False)
+        self.assertTrue(notify.push_text("hi"))
+        self.assertEqual(self.sent, ["Udev"])
+
+    def test_nobody_registered_falls_back(self):
+        LineUser.objects.all().update(is_active=False)
         self.assertFalse(notify.push_text("hi"))
 
     def test_quota_warning(self):

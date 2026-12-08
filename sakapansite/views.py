@@ -252,7 +252,18 @@ def contact_submit_api(request):
     ]
     lines.extend(f"> {esc(line)}" for line in message.split("\n"))
 
-    notif_status = notify_staff(f"【{store.store_name}】新しいお問い合わせ", "\n".join(lines), event="contact")
+    # まず管理専用LINE（店主）へ。届けられなかったときは Discord へ
+    from lineops.notify import is_test_name, push_text
+
+    line_text = (
+        "新しいお問い合わせが届きました。\n\n"
+        f"お名前: {name} 様\nメール: {email}\n電話番号: {phone or '未入力'}\n"
+        f"受信日時: {timezone.localtime():%Y-%m-%d %H:%M}\n\nお問い合わせ内容:\n{message}"
+    )
+    if push_text(line_text, test_only=is_test_name(name)):
+        notif_status = "sent"
+    else:
+        notif_status = notify_staff(f"【{store.store_name}】新しいお問い合わせ", "\n".join(lines), event="contact")
     if notif_status == "failed":
         return JsonResponse(
             {"ok": False, "errors": {"_form": "通信エラーのため送信できませんでした。時間をおいて再度お試しください。"}},

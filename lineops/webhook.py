@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import unicodedata
+from datetime import time
 
 from django.conf import settings
 from django.core.cache import cache
@@ -18,20 +20,27 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from . import line_api
-from .models import LineUser
+from .models import LineState, LineUser
 
 logger = logging.getLogger(__name__)
 
 MAX_BODY = 512 * 1024
 MAX_FAILURES = 5
 LOCK_SECONDS = 60 * 60
+MORNING_RE = re.compile(r"朝(\d{1,2})(?::(\d{2}))?")
 
-HELP_OWNER = "さかぱん cafe 管理専用LINEです。\n新しい予約やお問い合わせは、ここにお知らせが届きます。"
+HELP_OWNER = (
+    "さかぱん cafe 管理専用LINEです。\n"
+    "新しい予約やお問い合わせは、ここにお知らせが届きます。\n"
+    "下のメニューの「予約確認」で、今日から7日間の予約を見られます。"
+)
 HELP_DEVELOPER = (
     "開発者として登録されています。\n"
     "・テストON：24時間、通知が開発者にも届きます\n"
     "・テストOFF：テストモードを終わります\n"
-    "・状態：テストモードと登録者の数を表示します"
+    "・状態：テストモード・登録者の数・朝の通知時刻を表示します\n"
+    "・朝 8:30：本日の予約一覧を送る時刻を変えます\n"
+    "・予約確認：今日から7日間の予約を表示します"
 )
 
 
@@ -80,20 +89,28 @@ def handle_event(event: dict) -> None:
     user_id = source.get("userId", "")
     kind = event.get("type")
     user = line_api.find_user(user_id)
+    token = event.get("replyToken", "")
 
     if kind == "follow":
         if user is None:
             _dev_alert("管理専用LINEに、登録されていない人が友だち追加しました", f"ID の末尾: {_short(user_id)}\n合言葉がない限り、何も操作できません。")
+        else:
+            from . import richmenu
+
+            richmenu.link(user)  # ブロック解除などで付け直す
         return
     if kind == "unfollow":
         if user is not None:
             _dev_alert(f"管理専用LINEを{user.get_role_display()}（{user.display_name}）がブロック・削除しました（要確認）", "通知が届かなくなっています。")
         return
+    if kind == "postback":
+        if user is not None:
+            _postback(user, (event.get("postback") or {}).get("data", ""), token)
+        return
     if kind != "message" or (event.get("message") or {}).get("type") != "text":
         return
 
     text = (event["message"].get("text") or "").strip()
-    token = event.get("replyToken", "")
     if user is None:
         _try_register(user_id, text, token)
     else:
@@ -112,7 +129,12 @@ def _try_register(user_id: str, text: str, token: str) -> None:
             _dev_alert("管理専用LINEで合言葉が5回間違えられました", f"ID の末尾: {_short(user_id)}\n1時間受け付けを止めています。")
         return  # 登録されていない人には何も返さない
     name = line_api.profile_name(user_id)
-    LineUser.objects.update_or_create(user_id=user_id, defaults={"role": role, "display_name": name, "is_active": True})
+    user, _ = LineUser.objects.update_or_create(
+        user_id=user_id, defaults={"role": role, "display_name": name, "is_active": True}
+    )
+    from . import richmenu
+
+    richmenu.link(user)
     label = dict(LineUser.ROLE_CHOICES)[role]
     cache.delete(lock_key)
     line_api.reply(token, [f"{label}として登録しました。", HELP_OWNER if role == LineUser.ROLE_OWNER else HELP_DEVELOPER])
@@ -132,6 +154,27 @@ def _command(user: LineUser, text: str, token: str) -> None:
         owners = LineUser.objects.filter(role=LineUser.ROLE_OWNER, is_active=True).count()
         devs = LineUser.objects.filter(role=LineUser.ROLE_DEVELOPER, is_active=True).count()
         mode = "ON" if line_api.test_mode_on() else "OFF"
-        line_api.reply(token, [f"テストモード：{mode}\n登録者：店主 {owners}人・開発者 {devs}人"])
+        morning = LineState.get_solo().morning_time
+        line_api.reply(token, [f"テストモード：{mode}\n登録者：店主 {owners}人・開発者 {devs}人\n本日の予約一覧：毎朝 {morning:%H:%M}"])
+    elif is_dev and (m := MORNING_RE.fullmatch(t)):
+        hour, minute = int(m.group(1)), int(m.group(2) or 0)
+        if hour > 23 or minute > 59:
+            line_api.reply(token, ["時刻は 0:00〜23:59 で指定してください（例：朝 8:30）。"])
+            return
+        state = LineState.get_solo()
+        state.morning_time = time(hour, minute)
+        state.save(update_fields=["morning_time"])
+        line_api.reply(token, [f"本日の予約一覧を毎朝 {hour}:{minute:02d} に送るようにしました。"])
+    elif t in ("予約確認", "予約"):
+        _postback(user, "action=reservations", token)
     elif t in ("ヘルプ", "HELP", "?", "？"):
         line_api.reply(token, [HELP_DEVELOPER if is_dev else HELP_OWNER])
+
+
+def _postback(user: LineUser, data: str, token: str) -> None:
+    if data == "action=reservations":
+        from .reservations import upcoming_text
+
+        line_api.reply(token, [upcoming_text()])
+    elif data == "action=calendar":
+        line_api.reply(token, ["休み・営業時間の登録画面は、ただいま準備中です。\nできあがるまでは、開発担当にお知らせください。"])

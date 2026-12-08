@@ -57,7 +57,32 @@ class Command(BaseCommand):
                     self.send_reminder(now.date(), reminder_marker)
                 if now.day == image_day(now.year, now.month) and (now.hour, now.minute) >= IMAGE_TIME:
                     self.send_image(now.date(), marker)
+                self.morning_list(now)
             pytime.sleep(20)
+
+    def morning_list(self, now):
+        """本日の予約一覧を、設定した時刻（既定 9:00）に管理専用LINE へ。予約がない日は送らない。"""
+        try:
+            from lineops import line_api
+            from lineops.models import LineState
+
+            if not line_api.enabled():
+                return
+            state = LineState.get_solo()
+            if state.morning_sent_on == now.date() or (now.hour, now.minute) < (state.morning_time.hour, state.morning_time.minute):
+                return
+            state.morning_sent_on = now.date()  # 失敗しても同じ日に何度も送らない
+            state.save(update_fields=["morning_sent_on"])
+            from lineops.notify import cleanup_images, push_text
+            from lineops.reservations import today_text
+
+            cleanup_images()
+            text = today_text(now.date())
+            if text:
+                push_text(text)
+        except Exception as exc:
+            logger.error("morning list failed: %s", type(exc).__name__)
+            self.stderr.write(f"morning list failed: {type(exc).__name__}")
 
     def sync(self):
         from calendarapp.store_calendar import is_enabled, sync_store_calendar

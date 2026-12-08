@@ -119,6 +119,15 @@ def daily_problems() -> list[str]:
         if age is None or age > timedelta(hours=26):
             problems.append("Googleカレンダー「さかぱん営業日」の取り込みが26時間以上成功していません")
 
+    try:
+        from lineops.notify import quota_problem
+
+        line_problem = quota_problem()
+        if line_problem:
+            problems.append(line_problem)
+    except Exception:
+        problems.append("LINE の無料枠の確認でエラーが起きました")
+
     if getattr(settings, "GBP_LOCATION", ""):
         age = _age("gbp_sync")
         if age is None or age > timedelta(hours=26):

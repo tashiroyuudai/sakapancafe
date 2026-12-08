@@ -452,7 +452,25 @@ def validate_and_create_reservation(
         detail_lines.extend(f"> {esc(line)}" for line in note.split("\n"))
 
     subject = f"【{store_settings.store_name}】新しい{type_label}（{reservation.booking_code}）"
-    notif_status = notify_staff(subject, "\n".join(detail_lines), event="reservation")
+    # まず管理専用LINE（店主）へ。届けられなかったとき（店主が未登録・無料枠切れ等）は Discord へ
+    from lineops.notify import is_test_name, push_text
+
+    # LINE は Discord 向けの記号の無害化が不要なので、お客様の入力をそのまま並べる
+    plain = [
+        f"予約番号: {reservation.booking_code}",
+        f"日時: {reservation.date:%Y-%m-%d} {reservation.time_slot:%H:%M}",
+        f"お名前: {name} 様",
+        f"電話番号: {phone}",
+        f"メール: {email or '未入力'}",
+    ]
+    plain += [ln for ln in detail_lines[6:] if not ln.startswith("> ") and ln != "備考（お客様の入力）:"]
+    if note:
+        plain += ["備考:", note]
+    line_text = f"新しい{type_label}が入りました。\n\n" + "\n".join(plain)
+    if push_text(line_text, test_only=is_test_name(name)):
+        notif_status = "sent"
+    else:
+        notif_status = notify_staff(subject, "\n".join(detail_lines), event="reservation")
 
     # 店舗の Google カレンダーに予定を登録（お客様情報は予定の説明欄にだけ残る）
     from .google_calendar import is_enabled as calendar_enabled, safe_sync_reservation

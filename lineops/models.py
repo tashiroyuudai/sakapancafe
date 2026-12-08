@@ -1,4 +1,6 @@
 """管理専用LINE（さかぱん cafe管理専用）で使うデータ。"""
+from datetime import time
+
 from django.db import models
 
 
@@ -36,6 +38,9 @@ class LineState(models.Model):
     """管理専用LINE全体の状態（1行だけ）。"""
 
     test_mode_until = models.DateTimeField("テストモードの終了時刻", null=True, blank=True)
+    morning_time = models.TimeField("本日の予約一覧を送る時刻", default=time(9, 0))
+    morning_sent_on = models.DateField("本日の予約一覧を最後に送った日", null=True, blank=True)
+    rich_menu_id = models.CharField("リッチメニューの ID", max_length=80, blank=True, default="")
 
     @classmethod
     def get_solo(cls) -> "LineState":

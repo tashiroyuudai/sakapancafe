@@ -242,4 +242,15 @@ def send_month_image(year: int, month: int) -> bool:
         "※ 直したいときは、Googleカレンダー「さかぱん営業日」を直してから、管理画面の"
         "「休業日・臨時休業カレンダー」にある「来月分（今月分）の営業日カレンダー画像をDiscordに送る」を押してください。"
     )
-    return send_discord_file(message, f"calendar-{year}-{month:02d}.png", build_month_image(year, month))
+    png = build_month_image(year, month)
+    sent = send_discord_file(message, f"calendar-{year}-{month:02d}.png", png)
+    # 店主には管理専用LINE で（印刷してお店に貼る用）
+    try:
+        from lineops.notify import push_image
+
+        push_image(f"{year}年{month}月の営業日カレンダーです。印刷してお店に貼ってください。", png)
+    except Exception as exc:
+        import logging
+
+        logging.getLogger(__name__).error("LINE calendar image failed: %s", type(exc).__name__)
+    return sent

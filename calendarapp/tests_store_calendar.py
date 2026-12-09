@@ -147,3 +147,67 @@ class ScheduleImageTests(TestCase):
         self.assertEqual(res.status_code, 302)
         sent.assert_called_once()
         self.assertEqual(self.client.get(reverse("admin:calendarapp_send_schedule_image")).status_code, 405)
+
+
+class ReissueImageTests(TestCase):
+    """発行済みの月の休み・営業時間が変わったら、朝夜の取り込みのあとに作り直して送る。"""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch("sakapansite.schedule_image._issued_path", return_value=Path(self.tmp.name) / "issued.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_baseline_same_changed(self):
+        from sakapansite import schedule_image as si
+
+        with mock.patch("sakapansite.notifications.send_discord_file", return_value=True) as discord, \
+                mock.patch("lineops.notify.push_image", return_value=True) as line:
+            self.assertEqual(si.reissue_if_changed(2027, 1), "baseline")
+            self.assertEqual(si.reissue_if_changed(2027, 1), "same")
+            Calendar.objects.create(date=date(2027, 1, 20), reason="休み")
+            self.assertEqual(si.reissue_if_changed(2027, 1), "sent")
+            self.assertEqual(si.reissue_if_changed(2027, 1), "same")
+            # 他の月の変更では作り直さない
+            Calendar.objects.create(date=date(2027, 3, 3), reason="休み")
+            self.assertEqual(si.reissue_if_changed(2027, 1), "same")
+        self.assertEqual(discord.call_count, 1)
+        self.assertIn("作り直しました", discord.call_args[0][0])
+        self.assertIn("貼り替えて", line.call_args[0][0])
+
+    def test_normal_send_records(self):
+        from sakapansite import schedule_image as si
+
+        with mock.patch("sakapansite.notifications.send_discord_file", return_value=True), \
+                mock.patch("lineops.notify.push_image", return_value=False):
+            self.assertTrue(si.send_month_image(2027, 2))
+            self.assertEqual(si.reissue_if_changed(2027, 2), "same")
+
+    def test_failed_send_retries_next_time(self):
+        from sakapansite import schedule_image as si
+
+        si.reissue_if_changed(2027, 1)
+        SpecialHours.objects.create(date=date(2027, 1, 9), open_time=time(12), close_time=time(15))
+        with mock.patch("sakapansite.notifications.send_discord_file", return_value=False), \
+                mock.patch("lineops.notify.push_image", return_value=False):
+            self.assertEqual(si.reissue_if_changed(2027, 1), "failed")
+        with mock.patch("sakapansite.notifications.send_discord_file", return_value=True), \
+                mock.patch("lineops.notify.push_image", return_value=True):
+            self.assertEqual(si.reissue_if_changed(2027, 1), "sent")
+
+    def test_scheduler_months(self):
+        from datetime import datetime
+
+        from calendarapp.management.commands.run_scheduler import Command
+
+        cmd = Command()
+        with mock.patch("sakapansite.schedule_image.reissue_if_changed", return_value="same") as re:
+            cmd.reissue_images(datetime(2026, 12, 10, 7, 0))
+            self.assertEqual([c.args for c in re.call_args_list], [(2026, 12)])
+            re.reset_mock()
+            cmd.reissue_images(datetime(2026, 12, 29, 19, 0))
+            self.assertEqual([c.args for c in re.call_args_list], [(2026, 12), (2027, 1)])

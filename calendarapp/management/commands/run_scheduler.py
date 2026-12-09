@@ -1,6 +1,7 @@
 """定期処理を1つのプロセスで回す（docker compose の scheduler サービスで常駐させる）。
 
-- 毎日 7:00 と 19:00: Googleカレンダー「さかぱん営業日」を取り込み、Googleマップの特別営業時間にも反映する
+- 毎日 7:00 と 19:00: Googleカレンダー「さかぱん営業日」を取り込み、Googleマップの特別営業時間にも反映する。
+  発行済みの月（今月・発行日を過ぎたら来月）の休み・営業時間が変わっていたら、営業日カレンダー画像を作り直して送る
 - 月末の3日前の 10:00: 「明日がカレンダー発行日です」の予告を Discord に送る
 - 月末の2日前（例: 31日まである月は29日）の 7:10: 来月の営業日カレンダー画像を Discord に送る
 - 毎朝 8:00: 健康診断（証明書・ディスク・メモリ・バックアップ・取り込み）。問題があるときだけ開発者の Discord へ
@@ -55,7 +56,8 @@ class Command(BaseCommand):
                 if (now.hour, now.minute) == HEALTH_TIME:
                     self.health_check()
                 if (now.hour, now.minute) in SYNC_TIMES:
-                    self.sync()
+                    if self.sync():
+                        self.reissue_images(now)
                 if now.day == image_day(now.year, now.month) - 1 and (now.hour, now.minute) >= REMINDER_TIME:
                     self.send_reminder(now.date(), reminder_marker)
                 if now.day == image_day(now.year, now.month) and (now.hour, now.minute) >= IMAGE_TIME:
@@ -115,7 +117,7 @@ class Command(BaseCommand):
         from calendarapp.store_calendar import is_enabled, sync_store_calendar
 
         if not is_enabled():
-            return
+            return False
         try:
             sync_store_calendar()
             logger.info("store calendar synced")
@@ -125,8 +127,24 @@ class Command(BaseCommand):
         except Exception as exc:
             logger.error("store calendar sync failed: %s", type(exc).__name__)
             self.stderr.write(f"store calendar sync failed: {type(exc).__name__}")
-            return  # 取り込めなかったときは Google マップを古い内容で書き換えない
+            return False  # 取り込めなかったときは Google マップを古い内容で書き換えない
         self.sync_gbp()
+        return True
+
+    def reissue_images(self, now):
+        from sakapansite.schedule_image import next_month, reissue_if_changed
+
+        months = [(now.year, now.month)]
+        if now.day >= image_day(now.year, now.month):
+            months.append(next_month(now.date()))
+        for year, month in months:
+            try:
+                result = reissue_if_changed(year, month)
+                if result != "same":
+                    self.stdout.write(f"schedule image {year}-{month:02d}: {result}")
+            except Exception as exc:
+                logger.error("schedule image reissue failed: %s", type(exc).__name__)
+                self.stderr.write(f"schedule image reissue failed: {type(exc).__name__}")
 
     def sync_gbp(self):
         from calendarapp import gbp_hours

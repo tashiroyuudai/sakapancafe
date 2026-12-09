@@ -187,12 +187,10 @@ def render_schedule_image(
     return out.getvalue()
 
 
-def build_month_image(year: int, month: int) -> bytes:
-    """DB の休業日・営業時間の変更日から、その月の画像を作る。"""
+def _month_inputs(year: int, month: int, store) -> tuple[set, dict]:
+    """画像に描く中身（お休みの日・営業時間が変わる日）。"""
     from calendarapp.models import Calendar, SpecialHours
-    from sakapansite.models import StoreSettings
 
-    store = StoreSettings.get_solo()
     first = date(year, month, 1)
     nxt = first + timedelta(days=pycal.monthrange(year, month)[1])
     until = nxt + timedelta(days=31)
@@ -208,6 +206,34 @@ def build_month_image(year: int, month: int) -> bytes:
         h.date: (h.open_time, h.close_time)
         for h in SpecialHours.objects.filter(date__gte=first, date__lt=nxt)
     }
+    return closed, hours
+
+
+def month_fingerprint(year: int, month: int) -> str:
+    """画像の中身が変わったかを見分けるための指紋（背景写真は含めない）。"""
+    import hashlib
+
+    from sakapansite.models import StoreSettings
+
+    store = StoreSettings.get_solo()
+    closed, hours = _month_inputs(year, month, store)
+    # 月末の連休の線のために翌月の頭も見るが、それより先の変更では作り直さない
+    edge = date(year, month, pycal.monthrange(year, month)[1]) + timedelta(days=7)
+    parts = [
+        ",".join(sorted(d.isoformat() for d in closed if d <= edge)),
+        ",".join(f"{d.isoformat()}={o:%H:%M}-{c:%H:%M}" for d, (o, c) in sorted(hours.items())),
+        f"{store.open_time:%H:%M}-{store.close_time:%H:%M}",
+        store.store_name,
+    ]
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def build_month_image(year: int, month: int) -> bytes:
+    """DB の休業日・営業時間の変更日から、その月の画像を作る。"""
+    from sakapansite.models import StoreSettings
+
+    store = StoreSettings.get_solo()
+    closed, hours = _month_inputs(year, month, store)
     from sakapansite.models import CalendarBackground
 
     monthly = CalendarBackground.objects.filter(year=year, month=month).exclude(image="").first()
@@ -231,26 +257,91 @@ def next_month(today: date) -> tuple[int, int]:
     return (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
 
 
-def send_month_image(year: int, month: int) -> bool:
-    """その月の画像を作って管理者 Discord に送る。Discord 未設定なら False。"""
+def send_month_image(year: int, month: int, changed: bool = False) -> bool:
+    """その月の画像を作って管理者 Discord と店主の LINE に送る。どちらにも送れなければ False。
+
+    changed: 発行済みの月にお休み・営業時間の変更があって、作り直したとき。
+    """
     from sakapansite.models import StoreSettings
     from sakapansite.notifications import send_discord_file
 
     store = StoreSettings.get_solo()
+    fingerprint = month_fingerprint(year, month)
+    head = (
+        f"【{store.store_name}】{year}年{month}月の営業日カレンダーを作り直しました（お休み・営業時間に変更がありました）。"
+        "前のものと差し替えて、Instagramにも投稿し直してください。"
+        if changed
+        else f"【{store.store_name}】{year}年{month}月の営業日カレンダーです。保存してInstagramに投稿してください。"
+    )
     message = (
-        f"【{store.store_name}】{year}年{month}月の営業日カレンダーです。保存してInstagramに投稿してください。\n"
+        head + "\n"
         "※ 直したいときは、Googleカレンダー「さかぱん営業日」を直してから、管理画面の"
         "「休業日・臨時休業カレンダー」にある「来月分（今月分）の営業日カレンダー画像をDiscordに送る」を押してください。"
     )
     png = build_month_image(year, month)
     sent = send_discord_file(message, f"calendar-{year}-{month:02d}.png", png)
     # 店主には管理専用LINE で（印刷してお店に貼る用）
+    line_text = (
+        f"{year}年{month}月の営業日カレンダーを作り直しました（お休み・営業時間が変わったため）。"
+        "前に貼ったものと貼り替えてください。"
+        if changed
+        else f"{year}年{month}月の営業日カレンダーです。印刷してお店に貼ってください。"
+    )
+    line_sent = False
     try:
         from lineops.notify import push_image
 
-        push_image(f"{year}年{month}月の営業日カレンダーです。印刷してお店に貼ってください。", png)
+        line_sent = push_image(line_text, png)
     except Exception as exc:
         import logging
 
         logging.getLogger(__name__).error("LINE calendar image failed: %s", type(exc).__name__)
+    if sent or line_sent:
+        _remember_issued(year, month, fingerprint)
     return sent
+
+
+# ---- 発行済みの月に変更があったら作り直す（朝・夜の取り込みのあとに呼ぶ） ----------------
+
+def _issued_path() -> Path:
+    from django.conf import settings
+
+    return Path(settings.BASE_DIR) / "log" / "schedule_image_issued.json"
+
+
+def _load_issued() -> dict:
+    import json
+
+    try:
+        return json.loads(_issued_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _remember_issued(year: int, month: int, fingerprint: str) -> None:
+    import json
+
+    data = _load_issued()
+    data[f"{year}-{month:02d}"] = fingerprint
+    keep = sorted(data)[-6:]  # 古い月の記録は捨てる
+    path = _issued_path()
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({k: data[k] for k in keep}), encoding="utf-8")
+
+
+def reissue_if_changed(year: int, month: int) -> str:
+    """発行済みの月の中身が、発行したときと変わっていたら作り直して送る。
+
+    戻り値: "baseline"（記録がなかったので今の中身を記録しただけ）/ "same" / "sent" / "failed"
+    """
+    tag = f"{year}-{month:02d}"
+    issued = _load_issued().get(tag)
+    now = month_fingerprint(year, month)
+    if issued is None:
+        _remember_issued(year, month, now)
+        return "baseline"
+    if issued == now:
+        return "same"
+    if send_month_image(year, month, changed=True) or _load_issued().get(tag) == now:
+        return "sent"
+    return "failed"

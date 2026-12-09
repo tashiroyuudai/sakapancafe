@@ -347,3 +347,23 @@ class TaskTests(TestCase):
         past.refresh_from_db()
         self.assertTrue(past.customer_purged)
         self.assertEqual(Inquiry.objects.count(), 1)
+
+    def test_purge_deletes_past_test_reservations(self):
+        today = date(2030, 1, 11)
+        test_r = Reservation.objects.create(date=date(2030, 1, 10), time_slot=time(12, 0), status="received", google_event_id="ev1")
+        real = Reservation.objects.create(date=date(2030, 1, 10), time_slot=time(13, 0), status="confirmed")
+        later = Reservation.objects.create(date=date(2030, 1, 12), time_slot=time(12, 0), status="confirmed")
+        ReservationContact.objects.create(reservation=test_r, name="テスト 花子", email="")
+        ReservationContact.objects.create(reservation=real, name="甲府 花子", email="")
+        ReservationContact.objects.create(reservation=later, name="テスト 次郎", email="")
+        with mock.patch("calendarapp.google_calendar.sync_reservation", side_effect=RuntimeError) as sync,                 mock.patch("calendarapp.google_calendar.purge_customer", return_value="skipped"):
+            tasks.purge(today)  # Google カレンダーを消せなかったら、次の日にもう一度
+            self.assertTrue(Reservation.objects.filter(pk=test_r.pk).exists())
+            sync.side_effect = None
+            sync.return_value = "deleted"
+            counts = tasks.purge(today)
+        self.assertEqual(counts["tests"], 1)
+        self.assertEqual(sync.call_args[0][0].status, "cancelled")
+        self.assertFalse(Reservation.objects.filter(pk=test_r.pk).exists())
+        self.assertTrue(Reservation.objects.filter(pk=real.pk).exists())
+        self.assertTrue(Reservation.objects.filter(pk=later.pk).exists())

@@ -116,14 +116,31 @@ def purge(today=None) -> dict:
     from calendarapp.google_calendar import purge_customer
     from calendarapp.models import Reservation
 
+    from .notify import is_test_name
+
     today = today or timezone.localdate()
     now = timezone.now()
-    counts = {"contacts": 0, "calendar": 0, "inquiries": 0, "conversations": 0}
+    counts = {"contacts": 0, "calendar": 0, "inquiries": 0, "conversations": 0, "tests": 0}
 
     counts["contacts"] += ReservationContact.objects.filter(reservation__status__in=("cancelled", "rejected")).delete()[0]
 
     past = Reservation.objects.filter(date__lt=today, customer_purged=False).order_by("date")[:PURGE_LIMIT]
     for r in past:
+        contact = ReservationContact.objects.filter(reservation=r).first()
+        if contact and is_test_name(contact.name):
+            # テスト予約は、お名前が消えると普通の予約と見分けられなくなるので、予約ごと消す
+            try:
+                if r.google_event_id:
+                    from calendarapp.google_calendar import sync_reservation
+
+                    r.status = "cancelled"  # 「取り消し」として扱わせて、Google カレンダーの予定を消す
+                    sync_reservation(r)
+            except Exception as exc:
+                logger.error("calendar delete failed for test %s: %s", r.booking_code, type(exc).__name__)
+                continue  # 次の日にもう一度試す
+            Reservation.objects.filter(pk=r.pk).delete()
+            counts["tests"] += 1
+            continue
         counts["contacts"] += ReservationContact.objects.filter(reservation=r).delete()[0]
         try:
             if r.status in ("received", "confirmed") and purge_customer(r) == "purged":

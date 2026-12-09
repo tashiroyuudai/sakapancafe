@@ -51,6 +51,14 @@ def _h() -> dict:
     return {"Authorization": f"Bearer {settings.LINE_CHANNEL_ACCESS_TOKEN}"}
 
 
+def _action(title: str, data: str) -> dict:
+    # LIFF があれば「カレンダー」はメニューから画面を直接開く（本人確認は LINE のログイン情報で行う）
+    liff_id = getattr(settings, "LINE_LIFF_ID", "")
+    if data == "action=calendar" and liff_id:
+        return {"type": "uri", "uri": f"https://liff.line.me/{liff_id}"}
+    return {"type": "postback", "data": data, "displayText": title}
+
+
 def create() -> str:
     """メニューを作って画像を載せ、ID を保存する（古いメニューは消す）。"""
     half = W // len(BUTTONS)
@@ -60,7 +68,7 @@ def create() -> str:
         "name": "さかぱん管理メニュー",
         "chatBarText": "メニュー",
         "areas": [
-            {"bounds": {"x": i * half, "y": 0, "width": half, "height": H}, "action": {"type": "postback", "data": data, "displayText": title}}
+            {"bounds": {"x": i * half, "y": 0, "width": half, "height": H}, "action": _action(title, data)}
             for i, (title, _, data) in enumerate(BUTTONS)
         ],
     }

@@ -169,3 +169,42 @@ class OwnerCalendarTests(TestCase):
         url = oc.link_message(self.user)["template"]["actions"][0]["uri"]
         self.assertIn("/line/calendar/#t=", url)
         self.assertNotIn("?", url)
+
+
+@CAL
+@override_settings(LINE_LOGIN_CHANNEL_ID="1234", LINE_LIFF_ID="1234-abcd")
+class LiffSessionTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = LineUser.objects.create(user_id="Uowner", role=LineUser.ROLE_OWNER)
+
+    def login(self, status=200, claims=None):
+        resp = FakeResp(status, claims if claims is not None else {"aud": "1234", "sub": "Uowner"})
+        with mock.patch("requests.post", return_value=resp) as post:
+            res = self.client.post("/line/calendar/api/session", data=json.dumps({"id_token": "x"}), content_type="application/json")
+        return res, post
+
+    def test_registered_user_gets_token(self):
+        res, post = self.login()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(post.call_args.kwargs["data"]["client_id"], "1234")
+        token = res.json()["token"]
+        self.assertEqual(signing.loads(token, salt=oc.SALT)["u"], self.user.pk)
+
+    def test_unknown_or_wrong_audience_is_rejected(self):
+        self.assertEqual(self.login(claims={"aud": "1234", "sub": "Ustranger"})[0].status_code, 403)
+        self.assertEqual(self.login(claims={"aud": "9999", "sub": "Uowner"})[0].status_code, 401)
+        res = self.login(status=400)[0]
+        self.assertEqual(res.status_code, 401)
+        self.assertTrue(res.json()["relogin"])
+
+    def test_page_allows_liff_sdk_only_when_configured(self):
+        res = self.client.get("/line/calendar/")
+        self.assertIn("https://static.line-scdn.net", res["Content-Security-Policy"])
+        self.assertContains(res, 'data-liff-id="1234-abcd"')
+
+    def test_richmenu_opens_liff_directly(self):
+        from lineops import richmenu
+
+        self.assertEqual(richmenu._action("カレンダー", "action=calendar"), {"type": "uri", "uri": "https://liff.line.me/1234-abcd"})
+        self.assertEqual(richmenu._action("予約確認", "action=reservations")["type"], "postback")

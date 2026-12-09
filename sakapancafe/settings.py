@@ -165,6 +165,9 @@ STORE_SCHEDULE_CALENDAR_ID = os.environ.get("STORE_SCHEDULE_CALENDAR_ID", "").st
 # 管理専用LINE（さかぱん cafe管理専用）の Messaging API
 LINE_CHANNEL_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "").strip()
 LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
+# 店主用カレンダー画面（LIFF）。LINE Login チャネルのチャネルIDと LIFF ID（どちらも秘密情報ではない）
+LINE_LOGIN_CHANNEL_ID = os.environ.get("LINE_LOGIN_CHANNEL_ID", "").strip()
+LINE_LIFF_ID = os.environ.get("LINE_LIFF_ID", "").strip()
 
 # Google マップ（ビジネスプロフィール）の特別営業時間を自動で合わせる
 # GBP_LOCATION: "locations/数字"、GBP_TOKEN_FILE: scripts/gbp_authorize.py で作ったリフレッシュトークン

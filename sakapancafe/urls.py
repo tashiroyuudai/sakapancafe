@@ -36,6 +36,7 @@ urlpatterns = [
     path("line/webhook", line_webhook),
     path("line/calendar/", owner_calendar.page),
     path("line/calendar/api/month", owner_calendar.api_month),
+    path("line/calendar/api/session", owner_calendar.api_session),
     path("line/calendar/api/day", owner_calendar.api_day),
     path(settings.ADMIN_URL, admin.site.urls),
     # ブラウザや検索エンジンがサイト直下に探しに来るファビコン

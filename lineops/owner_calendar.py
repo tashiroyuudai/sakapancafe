@@ -206,10 +206,72 @@ def _label(d: date) -> str:
 @never_cache
 @require_GET
 def page(request):
-    response = render(request, "lineops/owner_calendar.html")
+    liff_id = getattr(settings, "LINE_LIFF_ID", "")
+    response = render(request, "lineops/owner_calendar.html", {"liff_id": liff_id})
     response["Referrer-Policy"] = "no-referrer"
     response["X-Robots-Tag"] = "noindex, nofollow"
+    if liff_id:
+        # LIFF の部品（LINE 社のスクリプト）と、その通信先だけを追加で許可する
+        response["Content-Security-Policy"] = LIFF_CSP
     return response
+
+
+LIFF_CSP = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self' https://static.line-scdn.net",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: https:",
+        "connect-src 'self' https://*.line.me https://*.line-scdn.net",
+        "frame-src https://*.line.me",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+        "upgrade-insecure-requests",
+    ]
+)
+
+
+@csrf_exempt  # Cookie を使わない（LINE の ID トークンで本人確認する）
+@never_cache
+@require_POST
+def api_session(request):
+    """LIFF で開いたとき: LINE の ID トークンを LINE に確かめてもらい、登録者なら画面用の鍵を渡す。"""
+    import requests
+    from sakapansite.security import check_rate_limit
+
+    if not check_rate_limit(request, "owner-calendar-login", limit=30, window_seconds=600):
+        return _deny("操作が多すぎます。しばらく待ってからお試しください。", 429)
+    channel_id = getattr(settings, "LINE_LOGIN_CHANNEL_ID", "")
+    if not channel_id or len(request.body) > 5000:
+        return _deny("この画面は LINE のメニューから開いてください。", 400)
+    try:
+        id_token = str(json.loads(request.body.decode("utf-8")).get("id_token", ""))
+    except (ValueError, UnicodeDecodeError):
+        return _deny("この画面は LINE のメニューから開いてください。", 400)
+    if not id_token:
+        return _deny("この画面は LINE のメニューから開いてください。", 400)
+    try:
+        res = requests.post(
+            "https://api.line.me/oauth2/v2.1/verify",
+            data={"id_token": id_token, "client_id": channel_id},
+            timeout=10,
+        )
+    except requests.RequestException as exc:
+        logger.error("LINE id token verify failed: %s", type(exc).__name__)
+        return _deny("LINE に確認できませんでした。少し待ってからお試しください。", 502)
+    if res.status_code != 200:
+        # 期限切れなど。画面側で LINE にログインし直して再挑戦する
+        return JsonResponse({"ok": False, "relogin": True, "error": "LINE の確認が切れました。開き直してください。"}, status=401)
+    claims = res.json()
+    if str(claims.get("aud")) != channel_id or not claims.get("sub"):
+        return _deny("LINE の確認に失敗しました。", 401)
+    user = LineUser.objects.filter(user_id=claims["sub"], is_active=True).first()
+    if user is None:
+        return _deny("この画面は、登録された店主・開発者だけが使えます。", 403)
+    token = signing.dumps({"u": user.pk}, salt=SALT, compress=True)
+    return JsonResponse({"ok": True, "token": token})
 
 
 def _api_guard(request):

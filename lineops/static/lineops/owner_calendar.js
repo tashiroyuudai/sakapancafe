@@ -5,8 +5,9 @@
   "use strict";
   var WEEKDAYS = "月火水木金土日";
   var token = (new URLSearchParams(location.hash.slice(1))).get("t") || "";
+  var liffId = document.getElementById("ocConfig").getAttribute("data-liff-id") || "";
   // 鍵をアドレス欄・履歴に残さない
-  if (history.replaceState) { history.replaceState(null, "", location.pathname); }
+  if (token && history.replaceState) { history.replaceState(null, "", location.pathname); }
 
   var state = { year: 0, month: 0, data: null, day: null };
   var $ = function (id) { return document.getElementById(id); };
@@ -169,10 +170,29 @@
     });
   });
 
-  if (!token) {
+  function startWithLiff() {
+    // LINE のメニューから開いたとき: LINE のログイン情報（ID トークン）で本人確認する
+    window.liff.init({ liffId: liffId }).then(function () {
+      if (!window.liff.isLoggedIn()) { window.liff.login({ redirectUri: location.href }); return; }
+      var idToken = window.liff.getIDToken();
+      return api("POST", "/line/calendar/api/session", { id_token: idToken }).then(function (res) {
+        if (res.ok) { token = res.token; return load(0, 0); }
+        if (res.relogin) { window.liff.logout(); window.liff.login({ redirectUri: location.href }); return; }
+        $("ocTitle").textContent = "";
+        showMessage(res.error, true);
+      });
+    }).catch(function () {
+      $("ocTitle").textContent = "";
+      showMessage("LINE の画面を開けませんでした。LINE のメニュー「カレンダー」から開き直してください。", true);
+    });
+  }
+
+  if (token) {
+    load(0, 0);
+  } else if (liffId && window.liff) {
+    startWithLiff();
+  } else {
     $("ocTitle").textContent = "";
     showMessage("LINE のメニュー「カレンダー」から開いてください。", true);
-  } else {
-    load(0, 0);
   }
 })();

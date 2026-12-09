@@ -103,9 +103,24 @@ def _fetch(first: date, last: date) -> list[dict]:
     return [e for e in res.json().get("items", []) if e.get("status") != "cancelled"]
 
 
+# ---- テスト予約（お名前が「テスト」で始まる）は店主には見せない --------------------
+
+def _hide_tests(user) -> bool:
+    return user is None or user.role != LineUser.ROLE_DEVELOPER
+
+
+def _test_ids(first: date, last: date) -> set[int]:
+    """その期間の、テスト予約の番号。名前は暗号化しているので、取り出してから調べる。"""
+    from .models import ReservationContact
+    from .notify import is_test_name
+
+    contacts = ReservationContact.objects.filter(reservation__date__gte=first, reservation__date__lte=last)
+    return {c.reservation_id for c in contacts if is_test_name(c.name)}
+
+
 # ---- 日ごとの状態 -------------------------------------------------------------
 
-def month_days(year: int, month: int, events: list[dict] | None = None) -> list[dict]:
+def month_days(year: int, month: int, events: list[dict] | None = None, hide_tests: bool = True) -> list[dict]:
     import calendar as pycal
 
     from calendarapp.models import Calendar, Reservation, SpecialHours
@@ -123,8 +138,10 @@ def month_days(year: int, month: int, events: list[dict] | None = None) -> list[
     manual_closed = {c.date: c.reason for c in Calendar.objects.filter(date__gte=first, date__lte=last).exclude(source="gcal")}
     manual_hours = {h.date: h for h in SpecialHours.objects.filter(date__gte=first, date__lte=last).exclude(source="gcal")}
     counts: dict[date, int] = {}
-    for d in Reservation.objects.filter(date__gte=first, date__lte=last, status__in=("received", "confirmed")).values_list("date", flat=True):
-        counts[d] = counts.get(d, 0) + 1
+    hidden = _test_ids(first, last) if hide_tests else set()
+    for pk, d in Reservation.objects.filter(date__gte=first, date__lte=last, status__in=("received", "confirmed")).values_list("pk", "date"):
+        if pk not in hidden:
+            counts[d] = counts.get(d, 0) + 1
 
     days = []
     for n in range(1, last.day + 1):
@@ -170,11 +187,13 @@ def _hm(t: time) -> str:
     return f"{t.hour}:{t.minute:02d}"
 
 
-def _conflicts(d: date, action: str, open_t: time | None, close_t: time | None) -> int:
+def _conflicts(d: date, action: str, open_t: time | None, close_t: time | None, hide_tests: bool = True) -> int:
     from calendarapp.models import Reservation
     from sakapansite.models import StoreSettings
 
     rs = Reservation.objects.filter(date=d, status__in=("received", "confirmed"))
+    if hide_tests:
+        rs = rs.exclude(pk__in=_test_ids(d, d))
     if action == "closed":
         return rs.count()
     if action == "hours":
@@ -305,7 +324,7 @@ def api_month(request):
     if not (first_allowed <= target <= limit):
         return _deny("この月は表示できません。", 400)
     try:
-        days = month_days(year, month)
+        days = month_days(year, month, hide_tests=_hide_tests(user))
     except Exception as exc:
         logger.error("owner calendar read failed: %s", type(exc).__name__)
         return _deny("カレンダーを読み込めませんでした。少し待ってからお試しください。", 502)
@@ -360,13 +379,13 @@ def api_day(request):
     except Exception as exc:
         logger.error("owner calendar read failed: %s", type(exc).__name__)
         return _deny("カレンダーを読み込めませんでした。少し待ってからお試しください。", 502)
-    info = next(x for x in month_days(d.year, d.month, events) if x["date"] == d.isoformat())
+    info = next(x for x in month_days(d.year, d.month, events, hide_tests=_hide_tests(user)) if x["date"] == d.isoformat())
     if info["locked"]:
         return _deny(info["locked"], 409)
     if info["regular_closed"] and action != "regular":
         return _deny("定休日です。定休日に営業する場合は、開発担当にお知らせください。", 409)
 
-    count = _conflicts(d, action, open_t, close_t)
+    count = _conflicts(d, action, open_t, close_t, hide_tests=_hide_tests(user))
     if count and not data.get("confirm"):
         what = "休みにすると" if action == "closed" else "この営業時間にすると、そのうち"
         return JsonResponse(
@@ -473,7 +492,7 @@ def _reservation_card(r, contact) -> dict:
     }
 
 
-def day_detail(d: date) -> dict:
+def day_detail(d: date, hide_tests: bool = True) -> dict:
     from calendarapp.models import Reservation
 
     from .models import ReservationContact
@@ -482,6 +501,9 @@ def day_detail(d: date) -> dict:
         Reservation.objects.filter(date=d, status__in=ACTIVE).prefetch_related("items").order_by("time_slot", "created_at")
     )
     contacts = {c.reservation_id: c for c in ReservationContact.objects.filter(reservation__in=rs)}
+    if hide_tests:
+        hidden = _test_ids(d, d)
+        rs = [r for r in rs if r.pk not in hidden]
     cards = [_reservation_card(r, contacts.get(r.pk)) for r in rs]
     totals: dict[str, int] = {}
     for card in cards:
@@ -509,7 +531,7 @@ def api_detail(request):
         return _deny("日付が正しくありません。", 400)
     if not (today - timedelta(days=62) <= d <= today + timedelta(days=400)):
         return _deny("この日は表示できません。", 400)
-    return JsonResponse({"ok": True, **day_detail(d)})
+    return JsonResponse({"ok": True, **day_detail(d, _hide_tests(user))})
 
 
 @never_cache
@@ -526,8 +548,11 @@ def api_upcoming(request):
         .prefetch_related("items")
         .order_by("date", "time_slot")
     )
+    hidden = _test_ids(today, today + timedelta(days=LIST_DAYS)) if _hide_tests(user) else set()
     days: list[dict] = []
     for r in rs:
+        if r.pk in hidden:
+            continue
         if not days or days[-1]["date"] != r.date.isoformat():
             days.append({"date": r.date.isoformat(), "label": _label(r.date), "today": r.date == today, "count": 0, "items": 0, "pending": 0, "times": []})
         day = days[-1]
@@ -621,7 +646,7 @@ def api_reservation(request):
             contact = ReservationContact(reservation=r, held_at=timezone.now())
         contact.memo = memo
         contact.save()
-        return JsonResponse({"ok": True, **day_detail(r.date)})
+        return JsonResponse({"ok": True, **day_detail(r.date, _hide_tests(user))})
 
     store = StoreSettings.get_solo()
     raw = data.get("items")
@@ -682,7 +707,7 @@ def api_reservation(request):
                 )
     safe_sync_reservation(r, store)
     logger.info("Owner edited reservation %s", r.booking_code)
-    return JsonResponse({"ok": True, **day_detail(r.date)})
+    return JsonResponse({"ok": True, **day_detail(r.date, _hide_tests(user))})
 
 
 def _parse_slot(value, store, r, generate_time_slots) -> time | None:

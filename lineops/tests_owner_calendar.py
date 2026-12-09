@@ -351,3 +351,30 @@ class ReservationEditTests(ReservationDetailTests):
         self.assertTrue({"塩パン", "たまごサンド"} <= {m["title"] for m in menus})
         slots = self.get(f"/line/calendar/api/slots?date={self.day.isoformat()}").json()
         self.assertIn("11:00", slots["slots"])
+
+
+class HideTestReservationTests(TestCase):
+    """お名前が「テスト」で始まる予約は、店主の画面には出さない（開発者には出す）。"""
+
+    setUp_base = ReservationDetailTests.setUp
+    get = ReservationDetailTests.get
+
+    def setUp(self):
+        self.setUp_base()
+        a = Reservation.objects.get(time_slot=time(11, 0))
+        a.contact.name = "テスト 花子"
+        a.contact.save()
+        self.dev = LineUser.objects.create(user_id="Udev", role=LineUser.ROLE_DEVELOPER)
+        self.dev_token = signing.dumps({"u": self.dev.pk}, salt=oc.SALT, compress=True)
+
+    def test_owner_does_not_see_tests(self):
+        url = f"/line/calendar/api/detail?date={self.day.isoformat()}"
+        owner = self.get(url).json()
+        self.assertEqual([r["time"] for r in owner["reservations"]], ["13:00"])
+        self.assertEqual(owner["totals"], [{"name": "塩パン", "qty": 3}])
+        dev = self.get(url, token=self.dev_token).json()
+        self.assertEqual(len(dev["reservations"]), 2)
+        self.assertEqual(self.get("/line/calendar/api/upcoming").json()["days"][0]["count"], 1)
+        self.assertEqual(self.get("/line/calendar/api/upcoming", token=self.dev_token).json()["days"][0]["count"], 2)
+        counts = {x["date"]: x["reservations"] for x in oc.month_days(self.day.year, self.day.month, events=[])}
+        self.assertEqual(counts[self.day.isoformat()], 1)

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}ご予約についてのご連絡｜{{ store.store_name }}{% endblock %}
+{% block extra_head %}<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">{% endblock %}
+
+{% block content %}
+<section class="section section-kraft">
+  <div class="container reply-page">
+    <div class="section-header">
+      <span class="kicker">RESERVATION</span>
+      <h1 class="section-title">ご予約についてのご連絡</h1>
+    </div>
+
+    <div id="replyLoading" class="info-card">読み込み中…</div>
+    <div id="replyError" class="alert alert-error" hidden></div>
+    <div id="replyDone" class="alert alert-success" hidden></div>
+
+    <div id="replyBody" hidden>
+      <div class="info-card reply-summary">
+        <p class="reply-name"><span id="rName"></span> 様のご予約</p>
+        <dl>
+          <dt>状態</dt><dd id="rStatus"></dd>
+          <dt>日時</dt><dd id="rDate"></dd>
+          <dt>種別</dt><dd id="rType"></dd>
+          <dt id="rItemsLabel">ご注文</dt><dd id="rItems"></dd>
+          <dt>予約番号</dt><dd id="rCode"></dd>
+        </dl>
+      </div>
+
+      <div id="rQuestionBox" class="info-card reply-question" hidden>
+        <h2>お店からの確認</h2>
+        <p id="rQuestion"></p>
+      </div>
+
+      <p id="rWaiting" class="form-hint" hidden>前回のご連絡はお店に届いています。お店からの返事をお待ちください。</p>
+
+      <form id="replyForm" class="form-stack contact-wrap" novalidate>
+        <div class="hp-field" aria-hidden="true">
+          <label for="replyWebsite">Website</label>
+          <input type="text" id="replyWebsite" name="website" tabindex="-1" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="replyMessage" id="replyMessageLabel">お店へのメッセージ</label>
+          <textarea id="replyMessage" rows="5" maxlength="1000" placeholder="ご返事・ご連絡をご記入ください"></textarea>
+        </div>
+        {% if turnstile_site_key %}
+          <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-language="ja"></div>
+        {% endif %}
+        <button type="submit" id="replySend" class="btn btn-primary" style="width:100%;">お店に送る</button>
+
+        <div class="reply-cancel">
+          <p>ご予約をキャンセルしたい場合は、こちらからお店にお知らせください。<br>お店が確認してから、キャンセル確定のメールをお送りします。</p>
+          <button type="button" id="replyCancel" class="btn btn-outline" style="width:100%;">キャンセルをお願いする</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'lineops/customer_reply.js' %}?v=20261209a"></script>
+{% endblock %}

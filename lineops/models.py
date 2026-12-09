@@ -67,6 +67,13 @@ class ReservationContact(models.Model):
     note = EncryptedTextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     stale_alerted_at = models.DateTimeField(null=True, blank=True)
+    # お客様とのやり取り（「ご予約についてのご連絡」ページ）
+    held_at = models.DateTimeField(null=True, blank=True)  # 保留にしてお客様の返事を待っている
+    question = EncryptedTextField(blank=True, default="")  # お店から最後に伝えたこと
+    customer_message = EncryptedTextField(blank=True, default="")  # お客様から最後に届いたこと
+    customer_request = models.CharField(max_length=10, blank=True, default="")  # "" / message / cancel（店主の返事待ち）
+    customer_waiting_at = models.DateTimeField(null=True, blank=True)  # お客様の連絡に店主がまだ答えていない
+    message_count = models.PositiveIntegerField(default=0)
 
     class Meta:
         verbose_name = "予約のお客様連絡先（暗号化）"

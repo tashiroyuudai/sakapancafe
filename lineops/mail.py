@@ -72,7 +72,19 @@ def _addendum_block(addendum: str) -> list[str]:
     return ["【店舗より】", addendum.strip(), ""]
 
 
-def received_mail(reservation, name: str, note: str, store) -> tuple[str, str]:
+def _contact_block(url: str) -> list[str]:
+    """お客様専用の「ご予約についてのご連絡」ページへの案内。"""
+    if not url:
+        return []
+    return [
+        "",
+        "■ ご予約の変更・キャンセル・お店へのご連絡は、こちらから",
+        f"　{url}",
+        "　（このご予約専用のページです。ほかの方には共有しないでください）",
+    ]
+
+
+def received_mail(reservation, name: str, note: str, store, url: str = "") -> tuple[str, str]:
     """お申し込み直後に送る「受け付けました（確認中）」。"""
     subject = f"【{store.store_name}】ご予約のお申し込みを受け付けました（確認中）"
     body = [
@@ -86,11 +98,12 @@ def received_mail(reservation, name: str, note: str, store) -> tuple[str, str]:
         "",
         "■ お申し込み内容",
         reservation_details(reservation, note),
+        *_contact_block(url),
     ]
     return subject, "\n".join(body) + "\n" + _footer(store)
 
 
-def confirmed_mail(reservation, name: str, note: str, store, addendum: str = "") -> tuple[str, str]:
+def confirmed_mail(reservation, name: str, note: str, store, addendum: str = "", url: str = "") -> tuple[str, str]:
     subject = f"【{store.store_name}】ご予約が確定しました"
     body = [
         f"{name} 様",
@@ -101,10 +114,7 @@ def confirmed_mail(reservation, name: str, note: str, store, addendum: str = "")
         *_addendum_block(addendum),
         "■ ご予約内容",
         reservation_details(reservation, note),
-        "",
-        "ご予約の変更・キャンセルは、お問い合わせフォーム"
-        + ("またはお電話" if store.phone else "")
-        + "からご連絡ください。",
+        *_contact_block(url),
     ]
     return subject, "\n".join(body) + "\n" + _footer(store)
 
@@ -126,8 +136,8 @@ def declined_mail(reservation, name: str, note: str, store, addendum: str = "") 
     return subject, "\n".join(body) + "\n" + _footer(store)
 
 
-def question_mail(reservation, name: str, note: str, store, question: str = "") -> tuple[str, str]:
-    """受ける・断るを決める前に、お申し込みの内容（備考など）についてお客様に確認する。"""
+def question_mail(reservation, name: str, note: str, store, question: str = "", url: str = "") -> tuple[str, str]:
+    """保留: 受ける・断るを決める前に、お客様に聞く。返事は専用ページから。"""
     subject = f"【{store.store_name}】ご予約内容についての確認"
     body = [
         f"{name} 様",
@@ -136,12 +146,44 @@ def question_mail(reservation, name: str, note: str, store, question: str = "") 
         "お申し込みの内容について、確認させてください。",
         "",
         *_addendum_block(question),
-        "お手数ですが、ホームページのお問い合わせフォームから、",
-        f"予約番号（{reservation.booking_code}）を添えてご返信ください。",
-        f"　{_site()}#contact",
-        "※ご返信をいただくまで、ご予約は確定しておりません。",
+        "お手数ですが、下のページからご返事をお願いいたします。",
+        f"　{url}",
+        "※ご返事をいただくまで、ご予約は確定しておりません。" if reservation.status == "received" else "",
         "",
         "■ お申し込み内容",
+        reservation_details(reservation, note),
+    ]
+    return subject, "\n".join(body) + "\n" + _footer(store)
+
+
+def message_mail(reservation, name: str, note: str, store, text: str = "", url: str = "") -> tuple[str, str]:
+    """確定済みの予約について、お客様からの連絡に返事をする。"""
+    subject = f"【{store.store_name}】ご予約についてのご連絡"
+    body = [
+        f"{name} 様",
+        "",
+        f"{store.store_name} です。ご連絡ありがとうございます。",
+        "",
+        *_addendum_block(text),
+        "■ ご予約内容",
+        reservation_details(reservation, note),
+        *_contact_block(url),
+    ]
+    return subject, "\n".join(body) + "\n" + _footer(store)
+
+
+def cancelled_mail(reservation, name: str, note: str, store, addendum: str = "") -> tuple[str, str]:
+    subject = f"【{store.store_name}】ご予約のキャンセルを承りました"
+    body = [
+        f"{name} 様",
+        "",
+        f"{store.store_name} です。ご連絡ありがとうございます。",
+        "以下のご予約のキャンセルを承りました。",
+        "",
+        *_addendum_block(addendum),
+        "またのご利用を心よりお待ちしております。",
+        "",
+        "■ キャンセルしたご予約",
         reservation_details(reservation, note),
     ]
     return subject, "\n".join(body) + "\n" + _footer(store)

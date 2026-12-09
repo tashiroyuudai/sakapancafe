@@ -506,8 +506,13 @@ def _send_receipt_mail(reservation: Reservation, name: str, email: str, note: st
 
     if not mail.mail_enabled():
         return
+    from lineops.customer_reply import reply_url
+    from lineops.models import ReservationContact
+
+    contact = ReservationContact.objects.filter(reservation=reservation).first()
+    url = reply_url(contact) if contact else ""
     if reservation.status == "received":
-        subject, body = mail.received_mail(reservation, name, note, store_settings)
+        subject, body = mail.received_mail(reservation, name, note, store_settings, url)
     else:
-        subject, body = mail.confirmed_mail(reservation, name, note, store_settings)
+        subject, body = mail.confirmed_mail(reservation, name, note, store_settings, url=url)
     mail.send(email, subject, body)

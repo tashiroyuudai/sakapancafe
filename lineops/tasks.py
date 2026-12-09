@@ -4,7 +4,8 @@
   - 営業時間中に届いたもの: 届いてから1時間たっても未対応なら
   - 営業時間外に届いたもの: 次の 10:00 か 20:00 にまとめて
     （ただし次の開店から1時間たつ方が早ければ、そちら）
-  1件につき1回だけ知らせる。
+  お客様から返事・メッセージ・キャンセルのお願いが届いたときも、届いた時刻から同じように数える。
+  保留にしてお客様の返事を待っている間は知らせない。1件につき1回だけ知らせる。
 
 ■ 削除（1日1回）
   - 予約のお客様の連絡先: 予約日の翌日に削除。Google カレンダーの説明欄のお客様情報も消す
@@ -71,15 +72,20 @@ def stale_items(now=None) -> list[tuple[object, str]]:
     now = now or timezone.now()
     store = StoreSettings.get_solo()
     found = []
+    from django.db.models import Q
+
     contacts = ReservationContact.objects.filter(
-        stale_alerted_at__isnull=True, reservation__status="received"
+        Q(reservation__status="received", held_at__isnull=True) | Q(customer_waiting_at__isnull=False, reservation__status__in=("received", "confirmed")),
+        stale_alerted_at__isnull=True,
     ).select_related("reservation")
     for c in contacts:
         r = c.reservation
-        if due_at(r.created_at, store) <= now:
+        since = c.customer_waiting_at or r.created_at
+        if due_at(since, store) <= now:
+            what = {"cancel": "お客様からのキャンセルのお願い", "message": "お客様からの連絡"}.get(c.customer_request, "予約")
             found.append(
-                (c, f"・予約 {r.booking_code}（{r.date:%m/%d} {r.time_slot:%H:%M} {r.get_reservation_type_display()}）"
-                    f" 受付 {timezone.localtime(r.created_at):%m/%d %H:%M}")
+                (c, f"・{what} {r.booking_code}（{r.date:%m/%d} {r.time_slot:%H:%M} {r.get_reservation_type_display()}）"
+                    f" 届いた時刻 {timezone.localtime(since):%m/%d %H:%M}")
             )
     for q in Inquiry.objects.filter(stale_alerted_at__isnull=True).only("id", "created_at", "stale_alerted_at"):
         if due_at(q.created_at, store) <= now:

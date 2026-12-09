@@ -8,7 +8,7 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 from lineops.webhook import webhook as line_webhook
-from lineops import owner_calendar
+from lineops import customer_reply, owner_calendar
 from sakapansite.health import healthz
 from sakapansite.sitemaps import SITEMAPS
 
@@ -16,6 +16,7 @@ ROBOTS_TXT = """User-agent: *
 Disallow: /api/
 Disallow: /healthz
 Disallow: /line/
+Disallow: /r/
 Allow: /
 
 Sitemap: https://sakapancafe.com/sitemap.xml
@@ -34,6 +35,9 @@ urlpatterns = [
     path("healthz", healthz),
     # 管理専用LINE からの受け口（LINE の署名があるものだけ受け付ける）
     path("line/webhook", line_webhook),
+    path("r/", customer_reply.page),
+    path("api/reservation-reply/info", customer_reply.api_info),
+    path("api/reservation-reply/send", customer_reply.api_send),
     path("line/calendar/", owner_calendar.page),
     path("line/calendar/api/month", owner_calendar.api_month),
     path("line/calendar/api/session", owner_calendar.api_session),

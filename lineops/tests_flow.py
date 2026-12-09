@@ -45,7 +45,7 @@ class Replies:
         test.addCleanup(p.stop)
 
     def last_texts(self):
-        return [m if isinstance(m, str) else m.get("template", {}).get("text", "") for m in self.sent[-1]]
+        return [m if isinstance(m, str) else (m.get("text") or m.get("template", {}).get("text", "")) for m in self.sent[-1]]
 
     def last_data(self, label):
         for m in self.sent[-1]:
@@ -86,12 +86,13 @@ class SubmitTests(TestCase):
         r = Reservation.objects.get()
         self.assertEqual(r.contact.email, "hanako@example.com")
         messages = push.call_args[0][0]
-        self.assertEqual(messages[1]["template"]["type"], "confirm")
+        self.assertEqual(messages[1]["template"]["type"], "buttons")
         self.assertEqual(len(djmail.outbox), 1)
         self.assertIn("受け付けました", djmail.outbox[0].subject)
         self.assertNotIn("花子", djmail.outbox[0].subject)
         self.assertIn("甲府 花子 様", djmail.outbox[0].body)
         self.assertIn("送信専用", djmail.outbox[0].body)
+        self.assertIn("/r/#t=", djmail.outbox[0].body)  # 変更・キャンセル・連絡用のページ
 
     def test_phone_is_optional_email_required(self):
         payload = {"reservation_type": "seat", "date": self.day.isoformat(), "time_slot": "12:00", "guests": 1, "name": "a", "phone": ""}
@@ -109,7 +110,7 @@ class SubmitTests(TestCase):
             )
         self.assertEqual(res.status_code, 201, res.content)
         self.assertEqual(Inquiry.objects.get().message, "質問です")
-        self.assertEqual(push.call_args[0][0][1]["template"]["actions"][0]["label"], "返信する")
+        self.assertEqual(push.call_args[0][0][1]["template"]["actions"][0]["label"], "返事をする")
 
 
 @NO_EXTERNAL
@@ -123,47 +124,66 @@ class FlowTests(TestCase):
     def press(self, data):
         self.assertTrue(flow.handle_postback(self.user, data, "tok"))
 
-    def test_accept_without_addendum(self):
+    def test_three_choices(self):
+        labels = [a["label"] for a in flow.reservation_buttons(self.r.pk)["template"]["actions"]]
+        self.assertEqual(labels, ["受ける", "お断りする", "保留（お客様に聞く）"])
+
+    def test_accept_with_nothing_to_add(self):
         self.press(f"rv={self.r.pk}&a=accept")
-        self.press(self.replies.last_data("追記なしで確認へ"))
+        self.assertIn("伝えることはありますか", self.replies.last_texts()[0])
+        self.press(self.replies.last_data("ない"))
         preview = self.replies.last_texts()[0]
         self.assertIn("甲府 花子 様", preview)
         self.assertIn("ご予約が確定しました", preview)
-        self.assertIn("アレルギーあり", preview)
-        self.press(self.replies.last_data("送信する"))
+        self.assertIn("/r/#t=", preview)  # お客様専用ページのリンク
+        self.press(self.replies.last_data("はい"))
         self.r.refresh_from_db()
         self.assertEqual(self.r.status, "confirmed")
         self.assertEqual(djmail.outbox[0].to, ["hanako@example.com"])
         self.assertFalse(Conversation.objects.exists())
         self.assertTrue(ReservationContact.objects.exists())  # 予約日の翌日まで残す
+        self.assertIn("他にありません", self.replies.last_texts()[0])
 
-    def test_decline_with_addendum_deletes_contact(self):
+    def test_typing_nashi_also_works(self):
+        self.press(f"rv={self.r.pk}&a=accept")
+        self.assertTrue(flow.handle_text(self.user, "なし", "tok"))
+        self.assertNotIn("【店舗より】", self.replies.last_texts()[0])
+
+    def test_decline_with_message_deletes_contact(self):
         self.press(f"rv={self.r.pk}&a=decline")
-        self.press(self.replies.last_data("追記を入力する"))
         self.assertTrue(flow.handle_text(self.user, "その日は貸切です。", "tok"))
         self.assertIn("その日は貸切です。", self.replies.last_texts()[0])
-        self.press(self.replies.last_data("送信する"))
+        self.press(self.replies.last_data("はい"))
         self.r.refresh_from_db()
         self.assertEqual(self.r.status, "rejected")
         self.assertIn("その日は貸切です。", djmail.outbox[0].body)
         self.assertFalse(ReservationContact.objects.exists())
 
+    def test_no_asks_again(self):
+        self.press(f"rv={self.r.pk}&a=accept")
+        self.assertTrue(flow.handle_text(self.user, "まちがい", "tok"))
+        self.press(self.replies.last_data("いいえ"))
+        self.assertIn("もう一度", self.replies.last_texts()[0])
+        self.assertTrue(flow.handle_text(self.user, "窓際の席です。", "tok"))
+        self.press(self.replies.last_data("はい"))
+        self.assertIn("窓際の席です。", djmail.outbox[0].body)
+        self.assertNotIn("まちがい", djmail.outbox[0].body)
+
     def test_old_buttons_and_double_send_do_nothing(self):
         self.press(f"rv={self.r.pk}&a=accept")
-        old = self.replies.last_data("追記なしで確認へ")
+        old = self.replies.last_data("ない")
         self.press(old)
-        send = self.replies.last_data("送信する")
-        self.press(old)  # 前の画面のボタン
-        self.assertIn("期限", self.replies.last_texts()[0])
+        send = self.replies.last_data("はい")
+        self.press(old)  # 前のボタン
+        self.assertIn("使えなくなりました", self.replies.last_texts()[0])
         self.press(send)
         self.press(send)
         self.assertEqual(len(djmail.outbox), 1)
         self.press(f"rv={self.r.pk}&a=decline")
         self.assertIn("確定", self.replies.last_texts()[0])
 
-    def test_cancel_sends_nothing(self):
+    def test_cancel_word_sends_nothing(self):
         self.press(f"rv={self.r.pk}&a=accept")
-        self.press(self.replies.last_data("追記を入力する"))
         self.assertTrue(flow.handle_text(self.user, "やめる", "tok"))
         self.assertEqual(djmail.outbox, [])
         self.r.refresh_from_db()
@@ -172,38 +192,113 @@ class FlowTests(TestCase):
     def test_text_without_conversation_is_not_taken(self):
         self.assertFalse(flow.handle_text(self.user, "予約確認", "tok"))
 
-    def test_note_offers_question_and_keeps_pending(self):
-        self.assertEqual(len(flow.reservation_buttons(self.r.pk, has_note=True)["template"]["actions"]), 3)
-        self.assertEqual(flow.reservation_buttons(self.r.pk)["template"]["type"], "confirm")
-        self.press(f"rv={self.r.pk}&a=ask")
-        self.assertTrue(flow.handle_text(self.user, "当店ではアレルギー対応ができかねます。キャンセルいたしましょうか？", "tok"))
+    def test_next_item_is_offered(self):
+        r2 = Reservation.objects.create(date=date(2030, 1, 11), time_slot=time(13, 0), guests=1, status="received")
+        ReservationContact.objects.create(reservation=r2, name="山梨 次郎", email="j@example.com")
+        self.press(f"rv={self.r.pk}&a=accept")
+        self.press(self.replies.last_data("ない"))
+        self.press(self.replies.last_data("はい"))
+        texts = self.replies.last_texts()
+        self.assertIn("山梨 次郎", texts[1])
+        self.assertEqual(texts[2], "この予約をどうしますか？")
+
+    def test_hold_then_customer_replies_then_accept(self):
+        from lineops import customer_reply
+
+        self.press(f"rv={self.r.pk}&a=hold")
+        self.assertTrue(flow.handle_text(self.user, "卵を使わないメニューでもよろしいですか？", "tok"))
         preview = self.replies.last_texts()[0]
-        self.assertIn("アレルギー対応ができかねます", preview)
-        self.assertIn(self.r.booking_code, preview)
-        self.press(self.replies.last_data("送信する"))
+        self.assertIn("卵を使わないメニュー", preview)
+        self.assertIn("/r/#t=", preview)
+        self.press(self.replies.last_data("はい"))
         self.r.refresh_from_db()
         self.assertEqual(self.r.status, "received")
-        self.assertIn("確認", djmail.outbox[0].subject)
-        self.assertIsNotNone(ReservationContact.objects.get().stale_alerted_at)
-        # お客様の返事のあと、元のボタンで受けられる
+        c = ReservationContact.objects.get()
+        self.assertIsNotNone(c.held_at)
+        # お客様が専用ページから返事
+        token = customer_reply.reply_url(c).split("#t=")[1]
+        info = self.client.get("/api/reservation-reply/info", HTTP_X_REPLY_TOKEN=token).json()
+        self.assertEqual(info["question"], "卵を使わないメニューでもよろしいですか？")
+        with mock.patch("lineops.notify.push", return_value=True) as push:
+            res = self.client.post("/api/reservation-reply/send", data=json.dumps({"message": "大丈夫です"}), content_type="application/json", HTTP_X_REPLY_TOKEN=token)
+        self.assertTrue(res.json()["ok"], res.content)
+        msgs = push.call_args[0][0]
+        self.assertIn("返事が来ました", msgs[0]["text"])
+        self.assertIn("大丈夫です", msgs[0]["text"])
+        self.assertEqual(msgs[1]["template"]["actions"][0]["label"], "受ける")
+        # 店主がまた答える
         self.press(f"rv={self.r.pk}&a=accept")
-        self.press(self.replies.last_data("追記なしで確認へ"))
-        self.press(self.replies.last_data("送信する"))
+        self.press(self.replies.last_data("ない"))
+        self.press(self.replies.last_data("はい"))
         self.r.refresh_from_db()
         self.assertEqual(self.r.status, "confirmed")
+        c.refresh_from_db()
+        self.assertEqual((c.customer_request, c.customer_waiting_at), ("", None))
+
+    def test_customer_cancel_needs_owner(self):
+        from lineops import customer_reply
+
+        self.r.status = "confirmed"
+        self.r.save()
+        c = ReservationContact.objects.get()
+        token = customer_reply.reply_url(c).split("#t=")[1]
+        with mock.patch("lineops.notify.push", return_value=True) as push:
+            res = self.client.post("/api/reservation-reply/send", data=json.dumps({"cancel": True}), content_type="application/json", HTTP_X_REPLY_TOKEN=token)
+        self.assertTrue(res.json()["ok"])
+        self.r.refresh_from_db()
+        self.assertEqual(self.r.status, "confirmed")  # まだキャンセルにしない
+        msgs = push.call_args[0][0]
+        self.assertIn("キャンセルしたい", msgs[0]["text"])
+        self.assertEqual([a["label"] for a in msgs[1]["template"]["actions"]], ["キャンセルを受ける", "保留（お客様に聞く）"])
+        self.press(f"rv={self.r.pk}&a=cancel")
+        self.press(self.replies.last_data("ない"))
+        self.assertIn("キャンセルを承りました", self.replies.last_texts()[0])
+        self.press(self.replies.last_data("はい"))
+        self.r.refresh_from_db()
+        self.assertEqual(self.r.status, "cancelled")
+        self.assertFalse(ReservationContact.objects.exists())
+        # 使い終わったリンクは使えない
+        self.assertEqual(self.client.get("/api/reservation-reply/info", HTTP_X_REPLY_TOKEN=token).status_code, 404)
+
+    def test_message_on_confirmed_reservation(self):
+        from lineops import customer_reply
+
+        self.r.status = "confirmed"
+        self.r.save()
+        c = ReservationContact.objects.get()
+        token = customer_reply.reply_url(c).split("#t=")[1]
+        with mock.patch("lineops.notify.push", return_value=True) as push:
+            self.client.post("/api/reservation-reply/send", data=json.dumps({"message": "1名増えてもいいですか"}), content_type="application/json", HTTP_X_REPLY_TOKEN=token)
+        self.assertEqual([a["label"] for a in push.call_args[0][0][1]["template"]["actions"]], ["返事をする", "返事しない"])
+        self.press(f"rv={self.r.pk}&a=accept")  # 確定済みなので受けられない
+        self.assertIn("もう", self.replies.last_texts()[0])
+        self.press(f"rv={self.r.pk}&a=message")
+        self.assertTrue(flow.handle_text(self.user, "大丈夫です、お待ちしております。", "tok"))
+        self.press(self.replies.last_data("はい"))
+        self.assertIn("ご予約についてのご連絡", djmail.outbox[0].subject)
+        c.refresh_from_db()
+        self.assertEqual(c.customer_request, "")
+
+    def test_reply_link_rejects_bad_token_and_past(self):
+        self.assertEqual(self.client.get("/api/reservation-reply/info", HTTP_X_REPLY_TOKEN="bad").status_code, 404)
+        from lineops import customer_reply
+
+        c = ReservationContact.objects.get()
+        token = customer_reply.reply_url(c).split("#t=")[1]
+        Reservation.objects.filter(pk=self.r.pk).update(date=date(2000, 1, 1))
+        self.assertEqual(self.client.get("/api/reservation-reply/info", HTTP_X_REPLY_TOKEN=token).status_code, 404)
 
     def test_inquiry_reply_and_dismiss(self):
         q = Inquiry.objects.create(name="山田", email="y@example.com", message="駐車場はありますか")
         self.press(f"iq={q.pk}&a=reply")
         self.assertTrue(flow.handle_text(self.user, "建物の駐車場をご利用いただけます。", "tok"))
         self.assertIn("駐車場はありますか", self.replies.last_texts()[0])
-        self.press(self.replies.last_data("送信する"))
+        self.press(self.replies.last_data("はい"))
         self.assertEqual(djmail.outbox[0].to, ["y@example.com"])
         self.assertFalse(Inquiry.objects.exists())
 
         q2 = Inquiry.objects.create(name="鈴木", email="s@example.com", message="営業中ですか")
         self.press(f"iq={q2.pk}&a=dismiss")
-        self.press(self.replies.last_data("はい"))
         self.assertFalse(Inquiry.objects.exists())
         self.assertEqual(len(djmail.outbox), 1)
 

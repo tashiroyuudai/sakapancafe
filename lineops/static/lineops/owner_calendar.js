@@ -176,8 +176,14 @@
       if (!window.liff.isLoggedIn()) { window.liff.login({ redirectUri: location.href }); return; }
       var idToken = window.liff.getIDToken();
       return api("POST", "/line/calendar/api/session", { id_token: idToken }).then(function (res) {
-        if (res.ok) { token = res.token; return load(0, 0); }
-        if (res.relogin) { window.liff.logout(); window.liff.login({ redirectUri: location.href }); return; }
+        if (res.ok) {
+          try { sessionStorage.removeItem("ocRelogin"); } catch (e) {}
+          token = res.token;
+          return load(0, 0);
+        }
+        var retried = false;
+        try { retried = sessionStorage.getItem("ocRelogin") === "1"; sessionStorage.setItem("ocRelogin", "1"); } catch (e) { retried = true; }
+        if (res.relogin && !retried) { window.liff.logout(); window.liff.login({ redirectUri: location.href }); return; }
         $("ocTitle").textContent = "";
         showMessage(res.error, true);
       });

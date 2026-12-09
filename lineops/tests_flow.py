@@ -172,6 +172,26 @@ class FlowTests(TestCase):
     def test_text_without_conversation_is_not_taken(self):
         self.assertFalse(flow.handle_text(self.user, "予約確認", "tok"))
 
+    def test_note_offers_question_and_keeps_pending(self):
+        self.assertEqual(len(flow.reservation_buttons(self.r.pk, has_note=True)["template"]["actions"]), 3)
+        self.assertEqual(flow.reservation_buttons(self.r.pk)["template"]["type"], "confirm")
+        self.press(f"rv={self.r.pk}&a=ask")
+        self.assertTrue(flow.handle_text(self.user, "当店ではアレルギー対応ができかねます。キャンセルいたしましょうか？", "tok"))
+        preview = self.replies.last_texts()[0]
+        self.assertIn("アレルギー対応ができかねます", preview)
+        self.assertIn(self.r.booking_code, preview)
+        self.press(self.replies.last_data("送信する"))
+        self.r.refresh_from_db()
+        self.assertEqual(self.r.status, "received")
+        self.assertIn("確認", djmail.outbox[0].subject)
+        self.assertIsNotNone(ReservationContact.objects.get().stale_alerted_at)
+        # お客様の返事のあと、元のボタンで受けられる
+        self.press(f"rv={self.r.pk}&a=accept")
+        self.press(self.replies.last_data("追記なしで確認へ"))
+        self.press(self.replies.last_data("送信する"))
+        self.r.refresh_from_db()
+        self.assertEqual(self.r.status, "confirmed")
+
     def test_inquiry_reply_and_dismiss(self):
         q = Inquiry.objects.create(name="山田", email="y@example.com", message="駐車場はありますか")
         self.press(f"iq={q.pk}&a=reply")

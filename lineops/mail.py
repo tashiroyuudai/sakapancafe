@@ -126,6 +126,27 @@ def declined_mail(reservation, name: str, note: str, store, addendum: str = "") 
     return subject, "\n".join(body) + "\n" + _footer(store)
 
 
+def question_mail(reservation, name: str, note: str, store, question: str = "") -> tuple[str, str]:
+    """受ける・断るを決める前に、お申し込みの内容（備考など）についてお客様に確認する。"""
+    subject = f"【{store.store_name}】ご予約内容についての確認"
+    body = [
+        f"{name} 様",
+        "",
+        f"{store.store_name} です。ご予約のお申し込みをいただき、ありがとうございます。",
+        "お申し込みの内容について、確認させてください。",
+        "",
+        *_addendum_block(question),
+        "お手数ですが、ホームページのお問い合わせフォームから、",
+        f"予約番号（{reservation.booking_code}）を添えてご返信ください。",
+        f"　{_site()}#contact",
+        "※ご返信をいただくまで、ご予約は確定しておりません。",
+        "",
+        "■ お申し込み内容",
+        reservation_details(reservation, note),
+    ]
+    return subject, "\n".join(body) + "\n" + _footer(store)
+
+
 def inquiry_reply_mail(name: str, message: str, reply: str, store) -> tuple[str, str]:
     subject = f"【{store.store_name}】お問い合わせへのご返信"
     quoted = "\n".join(f"> {ln}" for ln in message.split("\n"))

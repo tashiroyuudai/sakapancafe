@@ -53,7 +53,18 @@ def buttons(text: str, actions: list[tuple[str, str]], alt: str) -> dict:
     }
 
 
-def reservation_buttons(reservation_id: int) -> dict:
+def reservation_buttons(reservation_id: int, has_note: bool = False) -> dict:
+    if has_note:
+        # 備考がある予約は、受ける・断るを決める前にお客様へ確認することもできる
+        return buttons(
+            "この予約を受けますか？\n備考があります。先にお客様へ確認することもできます。",
+            [
+                ("受ける", f"rv={reservation_id}&a=accept"),
+                ("お断りする", f"rv={reservation_id}&a=decline"),
+                ("備考について確認する", f"rv={reservation_id}&a=ask"),
+            ],
+            "この予約を受けますか？（スマートフォンの LINE で操作してください）",
+        )
     return confirm(
         "この予約を受けますか？",
         ("受ける", f"rv={reservation_id}&a=accept"),
@@ -160,7 +171,7 @@ def _load_reservation(rid):
 
 def _on_reservation(user: LineUser, rid: str, action: str, token: str) -> None:
     r = _load_reservation(rid)
-    if r is None or action not in ("accept", "decline"):
+    if r is None or action not in ("accept", "decline", "ask"):
         line_api.reply(token, ["この予約は見つかりませんでした（取り消し・削除済みの可能性があります）。"])
         return
     if r.status != "received":
@@ -168,6 +179,18 @@ def _on_reservation(user: LineUser, rid: str, action: str, token: str) -> None:
         return
     if not ReservationContact.objects.filter(reservation=r).exists():
         line_api.reply(token, ["この予約のお客様の連絡先が残っていないため、LINE から返信できません。開発担当にお知らせください。"])
+        return
+    if action == "ask":
+        _start(user, Conversation.KIND_RESERVATION, r.pk, "ask", "await_text")
+        line_api.reply(
+            token,
+            [
+                "お客様に確認したいことを、文章で送ってください。\n"
+                "例：当店ではアレルギー対応ができかねます。ご予約をキャンセルいたしましょうか？\n\n"
+                "（あいさつ・予約内容・返事のしかたの案内は自動で付きます。予約は「確認待ち」のまま残ります。"
+                "やめるときは「やめる」と送ってください）"
+            ],
+        )
         return
     conv = _start(user, Conversation.KIND_RESERVATION, r.pk, action, "ask")
     label = "受ける" if action == "accept" else "お断りする"
@@ -195,7 +218,7 @@ def _reservation_mail(conv: Conversation):
     if r is None or contact is None:
         return None, None, None
     store = StoreSettings.get_solo()
-    make = mail.confirmed_mail if conv.decision == "accept" else mail.declined_mail
+    make = {"accept": mail.confirmed_mail, "decline": mail.declined_mail, "ask": mail.question_mail}[conv.decision]
     subject, body = make(r, contact.name, contact.note, store, conv.addendum)
     return r, contact, (subject, body)
 
@@ -239,7 +262,7 @@ def _on_step(user: LineUser, conv: Conversation, action: str, token: str) -> Non
     elif action == "write":
         conv.addendum = ""
         _set_step(conv, "await_text")
-        what = "返信" if conv.kind == Conversation.KIND_INQUIRY else "追記"
+        what = "返信" if conv.kind == Conversation.KIND_INQUIRY else ("確認" if conv.decision == "ask" else "追記")
         line_api.reply(token, [f"{what}の文章を送ってください。\n（やめるときは「やめる」と送ってください）"])
     elif action == "preview" and conv.step in ("ask", "preview"):
         _set_step(conv, "preview")
@@ -262,7 +285,7 @@ def _preview(conv: Conversation, token: str) -> None:
             line_api.reply(token, ["この予約は見つかりませんでした（取り消し・削除済みの可能性があります）。"])
             return
         to_name = contact.name
-        rewrite = "追記を書き直す" if conv.addendum else "追記を入力する"
+        rewrite = "書き直す" if conv.decision == "ask" else ("追記を書き直す" if conv.addendum else "追記を入力する")
     else:
         inquiry, built = _inquiry_mail(conv)
         if built is None:
@@ -305,6 +328,9 @@ def _send_reservation(conv: Conversation, token: str) -> None:
     from calendarapp.google_calendar import safe_sync_reservation
     from calendarapp.models import Reservation
 
+    if conv.decision == "ask":
+        _send_question(conv, token)
+        return
     accept = conv.decision == "accept"
     mail_ready = mail.mail_enabled()
     with transaction.atomic():
@@ -335,6 +361,41 @@ def _send_reservation(conv: Conversation, token: str) -> None:
     else:
         line_api.reply(token, [f"{result}\n※メール送信の準備がまだのため、お客様へのご連絡は開発担当が行います。"])
         _dev_alert("メール未設定のため、お客様への連絡が必要です（要対応）", f"予約番号: {r.booking_code}\n結果: {'確定' if accept else 'お断り'}")
+
+
+def _send_question(conv: Conversation, token: str) -> None:
+    """備考について確認するメール。予約は確認待ちのまま。"""
+    from calendarapp.models import Reservation
+
+    with transaction.atomic():
+        r = Reservation.objects.select_for_update().filter(pk=conv.target_id).first()
+        if r is None or r.status != "received":
+            conv.delete()
+            state = f"すでに「{r.get_status_display()}」になっています" if r else "見つかりませんでした"
+            line_api.reply(token, [f"この予約は{state}。メールは送っていません。"])
+            return
+        _, contact, built = _reservation_mail(conv)
+        if built is None:
+            conv.delete()
+            line_api.reply(token, ["この予約のお客様の連絡先が残っていないため、送れませんでした。"])
+            return
+        if not mail.mail_enabled():
+            line_api.reply(token, ["メール送信の準備がまだのため、送れませんでした。開発担当にお知らせください。"])
+            return
+        if not mail.send(contact.email, *built):
+            line_api.reply(token, ["メールを送れませんでした。少し時間をおいて、もう一度「送信する」を押してください。"])
+            _dev_alert("お客様へのメール送信に失敗しました（要確認）", f"予約番号: {r.booking_code}\n店主には再送をお願いしています。")
+            return
+        # 店主は対応済み（お客様の返事待ち）なので、放置の警告は出さない
+        ReservationContact.objects.filter(pk=contact.pk).update(stale_alerted_at=timezone.now())
+        conv.delete()
+    line_api.reply(
+        token,
+        [
+            "お客様に確認のメールを送りました。予約は「確認待ち」のままです。\n"
+            "お客様からお問い合わせフォームで返事が届いたら、最初の予約のお知らせのボタンで「受ける」か「お断りする」を選んでください。"
+        ],
+    )
 
 
 def _send_inquiry(conv: Conversation, token: str) -> None:

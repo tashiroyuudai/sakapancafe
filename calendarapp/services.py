@@ -470,7 +470,7 @@ def validate_and_create_reservation(
     line_text = f"新しい{type_label}が入りました。\n\n" + "\n".join(plain)
     messages = [{"type": "text", "text": line_text[:5000]}]
     if reservation.status == "received":
-        messages.append(reservation_buttons(reservation.pk))  # 受ける／お断りする
+        messages.append(reservation_buttons(reservation.pk, has_note=bool(note)))  # 受ける／お断りする（／確認する）
     if push(messages, test_only=is_test_name(name)):
         notif_status = "sent"
     else:

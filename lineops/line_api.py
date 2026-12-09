@@ -82,9 +82,9 @@ def _code_hash(code: str) -> str:
     return hmac.new(key, code.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def issue_code(role: str) -> tuple[str, timezone.datetime]:
+def issue_code(role: str, minutes: int = CODE_MINUTES) -> tuple[str, timezone.datetime]:
     code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
-    expires = timezone.now() + timedelta(minutes=CODE_MINUTES)
+    expires = timezone.now() + timedelta(minutes=max(1, min(minutes, 24 * 60)))
     RegistrationCode.objects.create(code_hash=_code_hash(code), role=role, expires_at=expires)
     return code, expires
 

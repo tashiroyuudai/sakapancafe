@@ -193,6 +193,12 @@
       head.appendChild(el("span", "kind", r.type_label));
       if (r.pending) { head.appendChild(el("span", "pending", "確認待ち")); }
       card.appendChild(head);
+      if (r.memo) {
+        var memo = el("div", "memo");
+        memo.appendChild(el("b", null, "お店のメモ"));
+        memo.appendChild(document.createTextNode(r.memo));
+        card.appendChild(memo);
+      }
       card.appendChild(el("div", "who", r.name ? r.name + " 様" : "予約番号 " + r.code));
       var meta = [];
       if (r.guests) { meta.push(r.guests + " 名"); }
@@ -220,6 +226,7 @@
         tel.href = "tel:" + r.phone.replace(/[^0-9+]/g, "");
         card.appendChild(tel);
       }
+      if (r.editable) { addEditButtons(card, r); }
       box.appendChild(card);
     });
 
@@ -236,6 +243,168 @@
       fillTimes($("ocOpen"), range[0]);
       fillTimes($("ocClose"), range[1]);
     }
+  }
+
+  // ---- 予約のメモ・内容の変更 ----
+  function addEditButtons(card, r) {
+    var row = el("div", "oc-card-actions");
+    var memoBtn = el("button", "oc-small", r.memo ? "メモを直す" : "メモを書く");
+    memoBtn.type = "button";
+    var editBtn = el("button", "oc-small", "内容を変える");
+    editBtn.type = "button";
+    row.appendChild(memoBtn);
+    row.appendChild(editBtn);
+    card.appendChild(row);
+    var panel = el("div", "oc-panel");
+    panel.hidden = true;
+    card.appendChild(panel);
+    memoBtn.addEventListener("click", function () { openMemo(panel, r); });
+    editBtn.addEventListener("click", function () { openEditor(panel, r); });
+  }
+
+  function panelButtons(panel, onSave) {
+    var save = el("button", "oc-btn hours", "保存する");
+    save.type = "button";
+    var cancel = el("button", "oc-btn regular", "やめる");
+    cancel.type = "button";
+    save.addEventListener("click", onSave);
+    cancel.addEventListener("click", function () { panel.hidden = true; panel.textContent = ""; });
+    panel.appendChild(save);
+    panel.appendChild(cancel);
+  }
+
+  function sendEdit(body, doneText) {
+    busy(true, "保存しています…");
+    return api("POST", "/line/calendar/api/reservation", body).then(function (res) {
+      busy(false);
+      if (!res.ok) { showMessage(res.error, true); return; }
+      renderDay(res, state.day);
+      showMessage(doneText, false);
+    });
+  }
+
+  function openMemo(panel, r) {
+    panel.textContent = "";
+    panel.appendChild(el("p", "oc-help", "アレルギーやご要望など、忘れないように書いておけます。お客様には見えません。"));
+    var ta = el("textarea", "oc-memo-input");
+    ta.rows = 4;
+    ta.maxLength = 500;
+    ta.value = r.memo || "";
+    ta.placeholder = "例：卵アレルギーあり。誕生日のプレートを希望。";
+    panel.appendChild(ta);
+    panelButtons(panel, function () {
+      sendEdit({ id: r.id, memo: ta.value }, ta.value.trim() ? "メモを保存しました。" : "メモを消しました。");
+    });
+    panel.hidden = false;
+    ta.focus();
+  }
+
+  function stepper(value, min, max, onChange) {
+    var wrap = el("span", "oc-stepper");
+    var minus = el("button", "oc-step", "－");
+    var num = el("span", "oc-step-num", String(value));
+    var plus = el("button", "oc-step", "＋");
+    minus.type = plus.type = "button";
+    function set(v) {
+      value = Math.max(min, Math.min(max, v));
+      num.textContent = String(value);
+      minus.disabled = value <= min;
+      plus.disabled = value >= max;
+      onChange(value);
+    }
+    minus.addEventListener("click", function () { set(value - 1); });
+    plus.addEventListener("click", function () { set(value + 1); });
+    wrap.appendChild(minus);
+    wrap.appendChild(num);
+    wrap.appendChild(plus);
+    set(value);
+    return wrap;
+  }
+
+  function openEditor(panel, r) {
+    busy(true);
+    var menusReq = state.menus ? Promise.resolve({ ok: true, menus: state.menus }) : api("GET", "/line/calendar/api/menus");
+    Promise.all([menusReq, api("GET", "/line/calendar/api/slots?date=" + r.date)]).then(function (results) {
+      busy(false);
+      var menus = results[0], slots = results[1];
+      if (!menus.ok) { showMessage(menus.error, true); return; }
+      if (!slots.ok) { showMessage(slots.error, true); return; }
+      state.menus = menus.menus;
+      buildEditor(panel, r, menus.menus, slots);
+    });
+  }
+
+  function buildEditor(panel, r, menus, slots) {
+    panel.textContent = "";
+    var order = r.items.map(function (i) { return { menu_id: i.menu_id, name: i.name, qty: i.qty }; });
+    var guests = r.guests || 1;
+
+    panel.appendChild(el("h4", null, "時間"));
+    var timeSel = el("select", "oc-select");
+    var times = slots.slots.slice();
+    if (times.indexOf(r.time) < 0) { times.unshift(r.time); }
+    times.forEach(function (t) {
+      var o = el("option", null, t);
+      o.value = t;
+      if (t === r.time) { o.selected = true; }
+      timeSel.appendChild(o);
+    });
+    panel.appendChild(timeSel);
+
+    if (r.type === "seat") {
+      panel.appendChild(el("h4", null, "人数"));
+      var g = el("div", "oc-edit-row");
+      g.appendChild(el("span", null, "人数（名）"));
+      g.appendChild(stepper(guests, 1, Math.max(1, slots.seat_total), function (v) { guests = v; }));
+      panel.appendChild(g);
+    }
+
+    panel.appendChild(el("h4", null, r.type === "seat" ? "ご注文" : "持ち帰りの商品"));
+    panel.appendChild(el("p", "oc-help", "数を 0 にすると、その商品は外れます。"));
+    var list = el("div");
+    panel.appendChild(list);
+    function drawItems() {
+      list.textContent = "";
+      order.forEach(function (o) {
+        var row = el("div", "oc-edit-row");
+        row.appendChild(el("span", null, o.name));
+        row.appendChild(stepper(o.qty, 0, 99, function (v) { o.qty = v; }));
+        list.appendChild(row);
+      });
+      addSel.textContent = "";
+      var first = el("option", null, "商品を選んでください");
+      first.value = "";
+      addSel.appendChild(first);
+      menus.forEach(function (m) {
+        if (order.some(function (o) { return o.menu_id === m.id; })) { return; }
+        var opt = el("option", null, m.title);
+        opt.value = String(m.id);
+        addSel.appendChild(opt);
+      });
+    }
+    var addRow = el("div", "oc-add");
+    var addSel = el("select", "oc-select");
+    var addBtn = el("button", "oc-small", "追加する");
+    addBtn.type = "button";
+    addBtn.addEventListener("click", function () {
+      var id = parseInt(addSel.value, 10);
+      if (!id) { return; }
+      var m = menus.filter(function (x) { return x.id === id; })[0];
+      order.push({ menu_id: id, name: m.title, qty: 1 });
+      drawItems();
+    });
+    addRow.appendChild(addSel);
+    addRow.appendChild(addBtn);
+    drawItems();
+    panel.appendChild(addRow);
+
+    panel.appendChild(el("p", "oc-help", "保存しても、お客様には自動では知らせません。"));
+    panelButtons(panel, function () {
+      var items = order.filter(function (o) { return o.qty > 0; }).map(function (o) { return { menu_id: o.menu_id, qty: o.qty }; });
+      if (r.type === "pickup" && !items.length) { showMessage("持ち帰りの予約は、商品を1つ以上にしてください。", true); return; }
+      sendEdit({ id: r.id, items: items, guests: guests, time: timeSel.value }, "予約の内容を変えました。");
+    });
+    panel.hidden = false;
   }
 
   function fillTimes(select, value) {

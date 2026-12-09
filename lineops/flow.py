@@ -106,6 +106,8 @@ def reservation_summary(r, contact) -> str:
         lines.append("持ち帰り：" + "、".join(f"{i.item_name_snapshot}×{i.quantity}" for i in items))
     if contact and contact.note:
         lines.append(f"備考：{contact.note}")
+    if contact and contact.memo:
+        lines.append(f"店のメモ：{contact.memo}")
     lines.append(f"予約番号：{r.booking_code}")
     return "\n".join(lines)
 

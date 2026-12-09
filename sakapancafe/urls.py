@@ -44,6 +44,9 @@ urlpatterns = [
     path("line/calendar/api/detail", owner_calendar.api_detail),
     path("line/calendar/api/upcoming", owner_calendar.api_upcoming),
     path("line/calendar/api/day", owner_calendar.api_day),
+    path("line/calendar/api/menus", owner_calendar.api_menus),
+    path("line/calendar/api/slots", owner_calendar.api_slots),
+    path("line/calendar/api/reservation", owner_calendar.api_reservation),
     path(settings.ADMIN_URL, admin.site.urls),
     # ブラウザや検索エンジンがサイト直下に探しに来るファビコン
     path("favicon.ico", RedirectView.as_view(url=static_url("assets/favicon.ico"), permanent=True)),

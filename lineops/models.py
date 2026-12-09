@@ -74,6 +74,7 @@ class ReservationContact(models.Model):
     customer_request = models.CharField(max_length=10, blank=True, default="")  # "" / message / cancel（店主の返事待ち）
     customer_waiting_at = models.DateTimeField(null=True, blank=True)  # お客様の連絡に店主がまだ答えていない
     message_count = models.PositiveIntegerField(default=0)
+    memo = EncryptedTextField(blank=True, default="")  # 店主のメモ（アレルギー・ご要望など）
 
     class Meta:
         verbose_name = "予約のお客様連絡先（暗号化）"

@@ -257,3 +257,97 @@ class ReservationDetailTests(TestCase):
         self.assertEqual(self.get(f"/line/calendar/api/detail?date={self.day.isoformat()}", token="bad").status_code, 401)
         self.assertEqual(self.get("/line/calendar/api/upcoming", token="").status_code, 401)
         self.assertEqual(self.get("/line/calendar/api/detail?date=2000-01-01").status_code, 400)
+
+
+class ReservationEditTests(ReservationDetailTests):
+    """店主が予約の中身（商品・数・人数・時間）とメモを直す。"""
+
+    def post(self, body, token=None):
+        return self.client.post(
+            "/line/calendar/api/reservation", data=json.dumps(body), content_type="application/json",
+            HTTP_X_OWNER_TOKEN=self.token if token is None else token,
+        )
+
+    def ids(self):
+        from sakapansite.models import Menu
+
+        a = Reservation.objects.get(time_slot=time(11, 0))
+        b = Reservation.objects.get(time_slot=time(13, 0))
+        return a, b, Menu.objects.get(title="塩パン"), Menu.objects.get(title="たまごサンド")
+
+    def test_memo_saved_encrypted_and_shown(self):
+        from django.db import connection
+
+        from lineops.flow import reservation_summary
+
+        a, *_ = self.ids()
+        data = self.post({"id": a.pk, "memo": "卵アレルギーあり"}).json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["reservations"][0]["memo"], "卵アレルギーあり")
+        with connection.cursor() as cur:
+            cur.execute("SELECT memo FROM lineops_reservationcontact WHERE reservation_id=%s", [a.pk])
+            self.assertNotIn("卵", cur.fetchone()[0])
+        self.assertIn("店のメモ：卵アレルギーあり", reservation_summary(a, a.contact))
+
+    def test_memo_without_contact_stays_out_of_queue(self):
+        from lineops.flow import next_item
+        from lineops.models import ReservationContact
+
+        _, b, *_ = self.ids()
+        self.assertTrue(self.post({"id": b.pk, "memo": "誕生日"}).json()["ok"])
+        self.assertEqual(ReservationContact.objects.get(reservation=b).memo, "誕生日")
+        self.assertIsNone(next_item(self.user))
+
+    @mock.patch("calendarapp.google_calendar.safe_sync_reservation")
+    def test_change_items_time(self, sync):
+        a, _, bread, sand = self.ids()
+        body = {"id": a.pk, "time": "12:00", "items": [{"menu_id": bread.pk, "qty": 4}, {"menu_id": sand.pk, "qty": 0}]}
+        data = self.post(body).json()
+        self.assertTrue(data["ok"], data)
+        a.refresh_from_db()
+        self.assertEqual((a.time_slot, a.guests), (time(12, 0), 4))
+        self.assertEqual([(i.item_name_snapshot, i.quantity) for i in a.items.all()], [("塩パン", 4)])
+        self.assertEqual(data["totals"], [{"name": "塩パン", "qty": 7}])
+        sync.assert_called_once()
+
+    @mock.patch("calendarapp.google_calendar.safe_sync_reservation")
+    def test_add_item_and_guests_on_seat(self, sync):
+        _, b, bread, sand = self.ids()
+        body = {"id": b.pk, "time": "13:00", "guests": 4, "items": [{"menu_id": bread.pk, "qty": 3}, {"menu_id": sand.pk, "qty": 1}]}
+        self.assertTrue(self.post(body).json()["ok"])
+        b.refresh_from_db()
+        self.assertEqual(b.guests, 4)
+        added = b.items.get(menu_item=sand)
+        self.assertEqual((added.item_name_snapshot, added.unit_price_snapshot, added.quantity), ("たまごサンド", 500, 1))
+
+    @mock.patch("calendarapp.google_calendar.safe_sync_reservation")
+    def test_rejects_bad_edits(self, sync):
+        from calendarapp.models import PickupItem
+
+        a, b, bread, sand = self.ids()
+        sand.is_available = False
+        sand.save()
+        cases = [
+            {"id": a.pk, "time": "11:00", "items": []},  # 持ち帰りで商品なし
+            {"id": a.pk, "time": "03:00", "items": [{"menu_id": bread.pk, "qty": 1}]},  # 枠の外
+            {"id": a.pk, "time": "11:00", "items": [{"menu_id": bread.pk, "qty": 100}]},
+            {"id": b.pk, "time": "13:00", "items": [{"menu_id": sand.pk, "qty": 1}]},  # 受付対象外の商品を新しく追加
+            {"id": b.pk, "time": "13:00", "guests": 0, "items": []},
+        ]
+        for body in cases:
+            self.assertEqual(self.post(body).status_code, 400, body)
+        self.assertEqual(self.post({"id": a.pk, "memo": "x"}, token="bad").status_code, 401)
+        cancelled = Reservation.objects.get(status="cancelled")
+        self.assertEqual(self.post({"id": cancelled.pk, "memo": "x"}).status_code, 404)
+        past = Reservation.objects.create(date=timezone.localdate() - timedelta(days=1), time_slot=time(11, 0), status="confirmed")
+        self.assertEqual(self.post({"id": past.pk, "memo": "x"}).status_code, 400)
+        sync.assert_not_called()
+        self.assertEqual(PickupItem.objects.filter(reservation=a).count(), 2)
+        # いまの注文に入っている商品なら、受付対象外になっていても数は変えられる
+        self.assertTrue(self.post({"id": a.pk, "time": "11:00", "items": [{"menu_id": sand.pk, "qty": 3}]}).json()["ok"])
+
+    def test_menus_and_slots(self):
+        menus = self.get("/line/calendar/api/menus").json()["menus"]
+        self.assertTrue({"塩パン", "たまごサンド"} <= {m["title"] for m in menus})
+        slots = self.get(f"/line/calendar/api/slots?date={self.day.isoformat()}").json()
+        self.assertIn("11:00", slots["slots"])

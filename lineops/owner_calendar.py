@@ -453,7 +453,7 @@ LIST_DAYS = 14
 
 
 def _reservation_card(r, contact) -> dict:
-    items = [{"name": i.item_name_snapshot, "qty": i.quantity} for i in r.items.all()]
+    items = [{"name": i.item_name_snapshot, "qty": i.quantity, "menu_id": i.menu_item_id} for i in r.items.all()]
     return {
         "time": _hm(r.time_slot),
         "type": r.reservation_type,
@@ -466,6 +466,10 @@ def _reservation_card(r, contact) -> dict:
         "note": contact.note if contact else "",
         "pending": r.status == "received",
         "code": r.booking_code,
+        "id": r.pk,
+        "date": r.date.isoformat(),
+        "memo": contact.memo if contact else "",
+        "editable": r.date >= timezone.localdate(),
     }
 
 
@@ -532,3 +536,160 @@ def api_upcoming(request):
         day["pending"] += r.status == "received"
         day["times"].append(_hm(r.time_slot))
     return JsonResponse({"ok": True, "days": days, "span": LIST_DAYS})
+
+
+# ---- 予約の内容の変更・メモ ------------------------------------------------------
+# 例: アレルギーの材料が入った商品を選んでいた → 別の商品をおすすめ → お客様が変更、を店主が直す。
+# 席数・在庫の上限は確かめない（店主の判断を優先する）。時間はその日の予約枠の中だけ。
+
+MEMO_MAX = 500
+MAX_QTY = 99
+
+
+@never_cache
+@require_GET
+def api_menus(request):
+    from sakapansite.models import Menu
+
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    menus = Menu.objects.filter(is_available=True, is_pickup_eligible=True).order_by("id")
+    return JsonResponse({"ok": True, "menus": [{"id": m.id, "title": m.title} for m in menus]})
+
+
+@never_cache
+@require_GET
+def api_slots(request):
+    from calendarapp.services import generate_time_slots
+    from sakapansite.models import StoreSettings
+
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    try:
+        d = date.fromisoformat(request.GET.get("date", "")[:10])
+    except ValueError:
+        return _deny("日付が正しくありません。", 400)
+    store = StoreSettings.get_solo()
+    return JsonResponse({"ok": True, "slots": [_hm(t) for t in generate_time_slots(store, d)], "seat_total": store.seat_total})
+
+
+def _clean_memo(value) -> str:
+    from sakapansite.sanitize import clean_text
+
+    return clean_text(value, MEMO_MAX)[:MEMO_MAX].strip()
+
+
+@csrf_exempt  # Cookie ではなく署名付きの鍵（ヘッダー）で本人確認するため
+@never_cache
+@require_POST
+def api_reservation(request):
+    """予約1件の変更。{"id", "memo"} でメモだけ、{"id", "items", "guests", "time"} で内容を直す。"""
+    from django.db import transaction
+
+    from calendarapp.google_calendar import safe_sync_reservation
+    from calendarapp.models import PickupItem, Reservation
+    from calendarapp.services import generate_time_slots
+    from sakapansite.models import Menu, StoreSettings
+
+    from .models import ReservationContact
+
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    if len(request.body) > 8000:
+        return _deny("送信内容が大きすぎます。", 413)
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+        rid = int(data.get("id"))
+    except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        return _deny("内容が正しくありません。", 400)
+    today = timezone.localdate()
+    r = Reservation.objects.filter(pk=rid, status__in=ACTIVE).first()
+    if r is None:
+        return _deny("この予約は見つかりません（取り消し済みかもしれません）。", 404)
+    if r.date < today:
+        return _deny("過ぎた日の予約は変更できません。", 400)
+
+    if "memo" in data:
+        memo = _clean_memo(data.get("memo"))
+        contact = ReservationContact.objects.filter(reservation=r).first()
+        if contact is None:
+            # 連絡先の無い予約（管理画面で入れた予約など）。メモの入れ物として作るが、
+            # 「お返事が必要な予約」の順番待ちには入れない（held_at を入れて、これまでどおり扱う）
+            contact = ReservationContact(reservation=r, held_at=timezone.now())
+        contact.memo = memo
+        contact.save()
+        return JsonResponse({"ok": True, **day_detail(r.date)})
+
+    store = StoreSettings.get_solo()
+    raw = data.get("items")
+    if not isinstance(raw, list) or len(raw) > 50:
+        return _deny("商品の内容が正しくありません。", 400)
+    merged: dict[int, int] = {}
+    for item in raw:
+        try:
+            menu_id, qty = int(item.get("menu_id")), int(item.get("qty"))
+        except (TypeError, ValueError, AttributeError):
+            return _deny("商品の内容が正しくありません。", 400)
+        if qty < 0 or qty > MAX_QTY:
+            return _deny("数は0〜99で選んでください。", 400)
+        if qty:
+            merged[menu_id] = merged.get(menu_id, 0) + qty
+    current = {i.menu_item_id: i for i in r.items.all()}
+    menus = {m.id: m for m in Menu.objects.filter(id__in=merged)}
+    for menu_id in merged:
+        # いまの注文に入っている商品は、受付対象外になっていても数だけは変えられる
+        m = menus.get(menu_id)
+        if m is None or (menu_id not in current and not (m.is_available and m.is_pickup_eligible)):
+            return _deny("選べない商品が入っています。", 400)
+    if r.reservation_type == "pickup" and not merged:
+        return _deny("持ち帰りの予約は、商品を1つ以上にしてください。", 400)
+
+    new_time = _parse_slot(data.get("time"), store, r, generate_time_slots)
+    if new_time is None:
+        return _deny("時間が正しくありません。", 400)
+    guests = r.guests
+    if r.reservation_type == "seat":
+        try:
+            guests = int(data.get("guests", r.guests))
+        except (TypeError, ValueError):
+            return _deny("人数が正しくありません。", 400)
+        if not (1 <= guests <= max(1, store.seat_total)):
+            return _deny(f"人数は1〜{store.seat_total}名で選んでください。", 400)
+    else:
+        guests = sum(merged.values())
+
+    with transaction.atomic():
+        r = Reservation.objects.select_for_update().get(pk=r.pk)
+        r.time_slot = new_time
+        r.guests = guests
+        r.save(update_fields=["time_slot", "guests"])
+        for menu_id, old in current.items():
+            if menu_id not in merged:
+                old.delete()
+        for menu_id, qty in merged.items():
+            old = current.get(menu_id)
+            if old is not None:
+                if old.quantity != qty:
+                    old.quantity = qty
+                    old.save(update_fields=["quantity"])
+            else:
+                m = menus[menu_id]
+                PickupItem.objects.create(
+                    reservation=r, menu_item=m, item_name_snapshot=m.title, unit_price_snapshot=m.price, quantity=qty
+                )
+    safe_sync_reservation(r, store)
+    logger.info("Owner edited reservation %s", r.booking_code)
+    return JsonResponse({"ok": True, **day_detail(r.date)})
+
+
+def _parse_slot(value, store, r, generate_time_slots) -> time | None:
+    try:
+        hh, mm = str(value or "").split(":")
+        t = time(int(hh), int(mm))
+    except (ValueError, TypeError):
+        return None
+    # いまの時間のままなら、営業時間が変わって予約枠から外れていても良しとする
+    return t if t == r.time_slot or t in generate_time_slots(store, r.date) else None

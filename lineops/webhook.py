@@ -33,7 +33,8 @@ HELP_OWNER = (
     "さかぱん cafe 管理専用LINEです。\n"
     "新しい予約やお問い合わせは、ここにお知らせが届きます。\n"
     "お知らせの下のボタン（受ける／お断りする・返信する）から、お客様にメールで返事ができます。送る前に、メールの全文を確認できます。\n"
-    "下のメニューの「予約確認」で、今日から7日間の予約を見られます。"
+    "下のメニューの「予約確認」で、今日から7日間の予約を見られます。\n"
+    "「カレンダー」で、お休みや営業時間の変更を登録できます。"
 )
 HELP_DEVELOPER = (
     "開発者として登録されています。\n"
@@ -41,7 +42,8 @@ HELP_DEVELOPER = (
     "・テストOFF：テストモードを終わります\n"
     "・状態：テストモード・登録者の数・朝の通知時刻を表示します\n"
     "・朝 8:30：本日の予約一覧を送る時刻を変えます\n"
-    "・予約確認：今日から7日間の予約を表示します"
+    "・予約確認：今日から7日間の予約を表示します\n"
+    "・カレンダー：休み・営業時間の変更の画面を開きます"
 )
 
 
@@ -175,6 +177,8 @@ def _command(user: LineUser, text: str, token: str) -> None:
         line_api.reply(token, [f"本日の予約一覧を毎朝 {hour}:{minute:02d} に送るようにしました。"])
     elif t in ("予約確認", "予約"):
         _postback(user, "action=reservations", token)
+    elif t in ("カレンダー", "休み", "営業時間"):
+        _postback(user, "action=calendar", token)
     elif t in ("ヘルプ", "HELP", "?", "？"):
         line_api.reply(token, [HELP_DEVELOPER if is_dev else HELP_OWNER])
 
@@ -185,4 +189,6 @@ def _postback(user: LineUser, data: str, token: str) -> None:
 
         line_api.reply(token, [upcoming_text()])
     elif data == "action=calendar":
-        line_api.reply(token, ["休み・営業時間の登録画面は、ただいま準備中です。\nできあがるまでは、開発担当にお知らせください。"])
+        from .owner_calendar import link_message
+
+        line_api.reply(token, [link_message(user)])

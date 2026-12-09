@@ -1,0 +1,384 @@
+"""店主が LINE から開く「休み・営業時間の変更」画面。
+
+入口: 管理専用LINE のメニュー「カレンダー」→ 1時間だけ有効なリンクを返す。
+- リンクの鍵は URL の「#」より後ろに入れる（サーバー・ログ・リファラーに出ない）。
+  画面の JavaScript が読み取り、API を呼ぶときにヘッダーで送る。
+- 鍵は SECRET_KEY で署名した「LINE 利用者の番号」。登録が取り消された人の鍵は使えない。
+- 変更は Google カレンダー「さかぱん営業日」に書き込み、すぐに取り込み（サイト・Googleマップへ反映）する。
+- 変更のたびに開発者の Discord に知らせる（お客様情報は含まない）。
+
+この画面で触れるのは「1日だけの、休み・営業時間変更の予定」だけ。
+複数日にわたる予定・繰り返しの予定・管理画面で登録した日は、画面では変えられない（開発担当へ）。
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import date, datetime, time, timedelta
+from urllib.parse import quote
+
+from django.conf import settings
+from django.core import signing
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_POST
+
+from .models import LineUser
+
+logger = logging.getLogger(__name__)
+
+SALT = "lineops.owner-calendar"
+TOKEN_AGE = 60 * 60
+WRITE_SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
+WEEKDAYS = "月火水木金土日"
+MONTHS_AHEAD = 4
+MARK = "owner-line"
+STEP_MIN = 30
+EARLIEST, LATEST = time(7, 0), time(22, 0)
+
+
+# ---- 入口のリンク -----------------------------------------------------------
+
+def make_url(user: LineUser) -> str:
+    token = signing.dumps({"u": user.pk}, salt=SALT, compress=True)
+    return f"https://{getattr(settings, 'SITE_DOMAIN', 'sakapancafe.com')}/line/calendar/#t={token}"
+
+
+def link_message(user: LineUser) -> dict:
+    return {
+        "type": "template",
+        "altText": "休み・営業時間の変更の画面を開きます",
+        "template": {
+            "type": "buttons",
+            "text": "休み・営業時間の変更の画面を開きます。\n（このボタンは1時間有効です）",
+            "actions": [{"type": "uri", "label": "カレンダーを開く", "uri": make_url(user)}],
+        },
+    }
+
+
+def _user_from(request) -> LineUser | None:
+    token = request.headers.get("X-Owner-Token", "")
+    if not token or len(token) > 500:
+        return None
+    try:
+        data = signing.loads(token, salt=SALT, max_age=TOKEN_AGE)
+    except signing.BadSignature:
+        return None
+    return LineUser.objects.filter(pk=data.get("u"), is_active=True).first()
+
+
+def _deny(message="画面の有効期限が切れました。LINE のメニュー「カレンダー」から開き直してください。", status=401):
+    return JsonResponse({"ok": False, "error": message}, status=status)
+
+
+# ---- Google カレンダー --------------------------------------------------------
+
+def _session():
+    from google.auth.transport.requests import AuthorizedSession
+    from google.oauth2 import service_account
+
+    creds = service_account.Credentials.from_service_account_file(settings.GOOGLE_SERVICE_ACCOUNT_FILE, scopes=WRITE_SCOPES)
+    return AuthorizedSession(creds)
+
+
+def _events_url(event_id: str = "") -> str:
+    url = f"https://www.googleapis.com/calendar/v3/calendars/{quote(settings.STORE_SCHEDULE_CALENDAR_ID, safe='')}/events"
+    return f"{url}/{quote(event_id, safe='')}" if event_id else url
+
+
+def _fetch(first: date, last: date) -> list[dict]:
+    tz = timezone.get_current_timezone()
+    params = {
+        "timeMin": datetime.combine(first, time(0, 0), tzinfo=tz).isoformat(),
+        "timeMax": datetime.combine(last + timedelta(days=1), time(0, 0), tzinfo=tz).isoformat(),
+        "singleEvents": "true",
+        "maxResults": "2500",
+        "fields": "items(id,status,summary,start,end,recurringEventId)",
+    }
+    res = _session().get(_events_url(), params=params, timeout=15)
+    res.raise_for_status()
+    return [e for e in res.json().get("items", []) if e.get("status") != "cancelled"]
+
+
+# ---- 日ごとの状態 -------------------------------------------------------------
+
+def month_days(year: int, month: int, events: list[dict] | None = None) -> list[dict]:
+    import calendar as pycal
+
+    from calendarapp.models import Calendar, Reservation, SpecialHours
+    from calendarapp.store_calendar import classify, event_dates, parse_hours
+    from sakapansite.models import StoreSettings
+    from sakapansite.sanitize import clean_line
+
+    store = StoreSettings.get_solo()
+    first = date(year, month, 1)
+    last = date(year, month, pycal.monthrange(year, month)[1])
+    if events is None:
+        events = _fetch(first, last)
+    today = timezone.localdate()
+    closed_weekdays = store.get_closed_weekday_set()
+    manual_closed = {c.date: c.reason for c in Calendar.objects.filter(date__gte=first, date__lte=last).exclude(source="gcal")}
+    manual_hours = {h.date: h for h in SpecialHours.objects.filter(date__gte=first, date__lte=last).exclude(source="gcal")}
+    counts: dict[date, int] = {}
+    for d in Reservation.objects.filter(date__gte=first, date__lte=last, status__in=("received", "confirmed")).values_list("date", flat=True):
+        counts[d] = counts.get(d, 0) + 1
+
+    days = []
+    for n in range(1, last.day + 1):
+        d = date(year, month, n)
+        info = {
+            "date": d.isoformat(),
+            "day": n,
+            "weekday": d.weekday(),
+            "status": "open",
+            "label": "",
+            "reservations": counts.get(d, 0),
+            "editable": d >= today,
+            "locked": "",
+            "regular_closed": d.weekday() in closed_weekdays,
+        }
+        for e in events:
+            span = event_dates(e)
+            title = clean_line(e.get("summary", ""), 120)
+            if not span or not title or not (span[0] <= d <= span[1]):
+                continue
+            kind = classify(title)
+            if kind == "news":
+                continue
+            if span[0] != span[1] or e.get("recurringEventId"):
+                info["locked"] = "複数日・繰り返しの予定に含まれている日です。変更は開発担当にお知らせください。"
+            if kind == "closed":
+                info["status"], info["label"] = "closed", "休"
+            elif info["status"] != "closed":
+                h = parse_hours(title)
+                info["status"], info["label"] = "hours", f"{_hm(h[0])}-{_hm(h[1])}" if h else ""
+        if d in manual_closed:
+            info.update(status="closed", label="休", locked="管理画面で登録したお休みです。変更は開発担当にお知らせください。")
+        elif d in manual_hours and info["status"] == "open":
+            h = manual_hours[d]
+            info.update(status="hours", label=f"{_hm(h.open_time)}-{_hm(h.close_time)}", locked="管理画面で登録した営業時間です。変更は開発担当にお知らせください。")
+        if info["regular_closed"] and info["status"] == "open":
+            info.update(status="regular", label="定休")
+        days.append(info)
+    return days
+
+
+def _hm(t: time) -> str:
+    return f"{t.hour}:{t.minute:02d}"
+
+
+def _conflicts(d: date, action: str, open_t: time | None, close_t: time | None) -> int:
+    from calendarapp.models import Reservation
+    from sakapansite.models import StoreSettings
+
+    rs = Reservation.objects.filter(date=d, status__in=("received", "confirmed"))
+    if action == "closed":
+        return rs.count()
+    if action == "hours":
+        store = StoreSettings.get_solo()
+        gap = (store.close_time.hour * 60 + store.close_time.minute) - (store.last_reservation_time.hour * 60 + store.last_reservation_time.minute)
+        last_start = close_t.hour * 60 + close_t.minute - max(0, gap)
+        start = open_t.hour * 60 + open_t.minute
+        return sum(1 for r in rs if not (start <= r.time_slot.hour * 60 + r.time_slot.minute <= last_start))
+    return 0
+
+
+def _parse_time(value) -> time | None:
+    try:
+        h, m = (int(x) for x in str(value).split(":"))
+        t = time(h, m)
+    except (TypeError, ValueError):
+        return None
+    if m % STEP_MIN or not (EARLIEST <= t <= LATEST):
+        return None
+    return t
+
+
+def _label(d: date) -> str:
+    return f"{d.month}月{d.day}日（{WEEKDAYS[d.weekday()]}）"
+
+
+# ---- 画面と API ---------------------------------------------------------------
+
+@never_cache
+@require_GET
+def page(request):
+    response = render(request, "lineops/owner_calendar.html")
+    response["Referrer-Policy"] = "no-referrer"
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
+def _api_guard(request):
+    from calendarapp.store_calendar import is_enabled
+    from sakapansite.security import check_rate_limit
+
+    if not check_rate_limit(request, "owner-calendar", limit=120, window_seconds=600):
+        return None, _deny("操作が多すぎます。しばらく待ってからお試しください。", 429)
+    user = _user_from(request)
+    if user is None:
+        return None, _deny()
+    if not is_enabled():
+        return None, _deny("カレンダーの連携が設定されていません。開発担当にお知らせください。", 503)
+    return user, None
+
+
+@never_cache
+@require_GET
+def api_month(request):
+    user, error = _api_guard(request)
+    if error:
+        return error
+    today = timezone.localdate()
+    try:
+        year, month = (int(x) for x in request.GET.get("ym", f"{today.year}-{today.month}").split("-"))
+        target = date(year, month, 1)
+    except (TypeError, ValueError):
+        return _deny("月の指定が正しくありません。", 400)
+    first_allowed = today.replace(day=1)
+    limit = date(today.year + (today.month + MONTHS_AHEAD - 1) // 12, (today.month + MONTHS_AHEAD - 1) % 12 + 1, 1)
+    if not (first_allowed <= target <= limit):
+        return _deny("この月は表示できません。", 400)
+    try:
+        days = month_days(year, month)
+    except Exception as exc:
+        logger.error("owner calendar read failed: %s", type(exc).__name__)
+        return _deny("カレンダーを読み込めませんでした。少し待ってからお試しください。", 502)
+    from sakapansite.models import StoreSettings
+
+    store = StoreSettings.get_solo()
+    return JsonResponse(
+        {
+            "ok": True,
+            "year": year,
+            "month": month,
+            "prev": target > first_allowed,
+            "next": target < limit,
+            "days": days,
+            "regular": [f"{store.open_time:%H:%M}", f"{store.close_time:%H:%M}"],
+            "name": user.get_role_display(),
+        }
+    )
+
+
+@csrf_exempt  # Cookie ではなく署名付きの鍵（ヘッダー）で本人確認するため、CSRF の心配がない
+@never_cache
+@require_POST
+def api_day(request):
+    user, error = _api_guard(request)
+    if error:
+        return error
+    if len(request.body) > 2000:
+        return _deny("送信内容が大きすぎます。", 413)
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+        d = date.fromisoformat(str(data.get("date", ""))[:10])
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return _deny("日付が正しくありません。", 400)
+    action = data.get("action")
+    if action not in ("closed", "hours", "regular"):
+        return _deny("操作が正しくありません。", 400)
+    today = timezone.localdate()
+    if not (today <= d <= today + timedelta(days=400)):
+        return _deny("今日より前の日や、先すぎる日は変更できません。", 400)
+    open_t = close_t = None
+    if action == "hours":
+        open_t, close_t = _parse_time(data.get("open")), _parse_time(data.get("close"))
+        if open_t is None or close_t is None or open_t >= close_t:
+            return _deny("営業時間が正しくありません（開店は閉店より前にしてください）。", 400)
+
+    from calendarapp.store_calendar import classify, event_dates
+    from sakapansite.sanitize import clean_line
+
+    try:
+        events = _fetch(d, d)
+    except Exception as exc:
+        logger.error("owner calendar read failed: %s", type(exc).__name__)
+        return _deny("カレンダーを読み込めませんでした。少し待ってからお試しください。", 502)
+    info = next(x for x in month_days(d.year, d.month, events) if x["date"] == d.isoformat())
+    if info["locked"]:
+        return _deny(info["locked"], 409)
+    if info["regular_closed"] and action != "regular":
+        return _deny("定休日です。定休日に営業する場合は、開発担当にお知らせください。", 409)
+
+    count = _conflicts(d, action, open_t, close_t)
+    if count and not data.get("confirm"):
+        what = "休みにすると" if action == "closed" else "この営業時間にすると、そのうち"
+        return JsonResponse(
+            {"ok": False, "confirm": f"{_label(d)}には予約が入っています。{what} {count} 件のお客様へのご連絡が必要になります。\n\nこのまま変更しますか？"}
+        )
+
+    # その日だけの「休み・時間変更」の予定を消してから、新しい予定を1件作る
+    session = _session()
+    try:
+        for e in events:
+            span = event_dates(e)
+            title = clean_line(e.get("summary", ""), 120)
+            if span and span[0] == span[1] == d and classify(title) in ("closed", "hours") and not e.get("recurringEventId"):
+                res = session.delete(_events_url(e["id"]), timeout=10)
+                if res.status_code not in (200, 204, 404, 410):
+                    res.raise_for_status()
+        if action != "regular":
+            summary = "休み" if action == "closed" else f"営業時間 {open_t:%H:%M}〜{close_t:%H:%M}"
+            body = {
+                "summary": summary,
+                "description": f"管理専用LINE から{user.get_role_display()}が登録",
+                "start": {"date": d.isoformat()},
+                "end": {"date": (d + timedelta(days=1)).isoformat()},
+                "transparency": "transparent",
+                "extendedProperties": {"private": {"sakapan": MARK}},
+            }
+            session.post(_events_url(), json=body, timeout=10).raise_for_status()
+    except Exception as exc:
+        logger.error("owner calendar write failed: %s", type(exc).__name__)
+        return _deny("カレンダーに書き込めませんでした。開発担当にお知らせください。", 502)
+
+    what = {"closed": "休み", "hours": f"営業時間 {open_t:%H:%M}〜{close_t:%H:%M}" if open_t else "", "regular": "いつもどおり"}[action]
+    reflected = _reflect()
+    _tell_developer(user, d, what, count)
+    message = f"{_label(d)}を「{what}」にしました。"
+    message += "\nホームページと Google マップにも反映しました。" if reflected else "\nホームページへの反映は、次の自動取り込み（朝7時・夜7時）で行われます。"
+    if count:
+        message += f"\n\n予約 {count} 件のお客様へのご連絡が必要です（開発担当にも知らせました）。"
+    return JsonResponse({"ok": True, "message": message})
+
+
+def _reflect() -> bool:
+    """すぐに取り込み、Google マップにも反映する（失敗しても登録自体は済んでいる）。"""
+    from calendarapp import gbp_hours
+    from calendarapp.store_calendar import sync_store_calendar
+    from sakapansite.health import mark
+
+    try:
+        sync_store_calendar()
+        mark("calendar_sync")
+    except Exception as exc:
+        logger.error("sync after owner edit failed: %s", type(exc).__name__)
+        return False
+    try:
+        if gbp_hours.is_enabled():
+            gbp_hours.sync_gbp_hours()
+            mark("gbp_sync")
+    except Exception as exc:
+        logger.error("gbp sync after owner edit failed: %s", type(exc).__name__)
+    return True
+
+
+def _tell_developer(user: LineUser, d: date, what: str, count: int) -> None:
+    from sakapansite.models import StoreSettings
+    from sakapansite.notifications import send_discord
+
+    body = f"{_label(d)} → {what}"
+    if count:
+        body += f"\nこの日の予約 {count} 件に影響があります（お客様へのご連絡が必要）。"
+    try:
+        send_discord(
+            f"【{StoreSettings.get_solo().store_name}】{user.get_role_display()}が LINE から営業日を変更しました",
+            body,
+            event="alert" if count else "contact",
+        )
+    except Exception as exc:
+        logger.error("Discord notify failed: %s", type(exc).__name__)

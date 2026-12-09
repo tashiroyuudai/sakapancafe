@@ -8,6 +8,7 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 from lineops.webhook import webhook as line_webhook
+from lineops import owner_calendar
 from sakapansite.health import healthz
 from sakapansite.sitemaps import SITEMAPS
 
@@ -33,6 +34,9 @@ urlpatterns = [
     path("healthz", healthz),
     # 管理専用LINE からの受け口（LINE の署名があるものだけ受け付ける）
     path("line/webhook", line_webhook),
+    path("line/calendar/", owner_calendar.page),
+    path("line/calendar/api/month", owner_calendar.api_month),
+    path("line/calendar/api/day", owner_calendar.api_day),
     path(settings.ADMIN_URL, admin.site.urls),
     # ブラウザや検索エンジンがサイト直下に探しに来るファビコン
     path("favicon.ico", RedirectView.as_view(url=static_url("assets/favicon.ico"), permanent=True)),

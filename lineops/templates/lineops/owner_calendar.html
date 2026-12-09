@@ -5,61 +5,81 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <title>休み・営業時間の変更｜さかぱん cafe</title>
-  <link rel="stylesheet" href="{% static 'lineops/owner_calendar.css' %}?v=20261209a">
+  <title>さかぱん cafe 管理</title>
+  <link rel="stylesheet" href="{% static 'lineops/owner_calendar.css' %}?v=20261209d">
 </head>
 <body>
-  <header class="oc-header">
-    <h1>休み・営業時間の変更</h1>
-    <p class="oc-help">変えたい日を押してください。</p>
-  </header>
+  <nav class="oc-tabs" id="ocTabs">
+    <button type="button" class="oc-tab" data-view="calendar" aria-pressed="true">カレンダー</button>
+    <button type="button" class="oc-tab" data-view="list" aria-pressed="false">予約一覧</button>
+  </nav>
 
   <main>
-    <div class="oc-month">
-      <button type="button" id="ocPrev" class="oc-nav" aria-label="前の月">◀</button>
-      <h2 id="ocTitle">読み込み中…</h2>
-      <button type="button" id="ocNext" class="oc-nav" aria-label="次の月">▶</button>
-    </div>
-
-    <div class="oc-grid oc-weekdays" aria-hidden="true">
-      <span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span class="sat">土</span><span class="sun">日</span>
-    </div>
-    <div class="oc-grid" id="ocDays"></div>
-
-    <ul class="oc-legend">
-      <li><span class="oc-chip closed">休</span>お休み</li>
-      <li><span class="oc-chip hours">時間</span>営業時間の変更</li>
-      <li><span class="oc-chip regular">定休</span>定休日</li>
-      <li><span class="oc-dot"></span>予約あり</li>
-    </ul>
-
     <p id="ocMessage" class="oc-message" role="status" hidden></p>
+
+    <!-- カレンダー -->
+    <section id="viewCalendar">
+      <button type="button" class="oc-today-btn" id="ocTodayBtn">きょうの予約を見る</button>
+      <div class="oc-month">
+        <button type="button" id="ocPrev" class="oc-nav" aria-label="前の月">◀</button>
+        <h2 id="ocTitle">読み込み中…</h2>
+        <button type="button" id="ocNext" class="oc-nav" aria-label="次の月">▶</button>
+      </div>
+      <div class="oc-grid oc-weekdays" aria-hidden="true">
+        <span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span class="sat">土</span><span class="sun">日</span>
+      </div>
+      <div class="oc-grid" id="ocDays"></div>
+      <ul class="oc-legend">
+        <li><span class="oc-chip resv">予約2</span>予約の数</li>
+        <li><span class="oc-chip closed">休</span>お休み</li>
+        <li><span class="oc-chip hours">時間</span>営業時間の変更</li>
+        <li><span class="oc-chip regular">定休</span>定休日</li>
+      </ul>
+      <p class="oc-help">日にちを押すと、その日の予約や注文を見られます。お休み・営業時間の変更もそこからできます。</p>
+    </section>
+
+    <!-- 予約一覧 -->
+    <section id="viewList" hidden>
+      <h2 class="oc-h2" id="ocListTitle">予約一覧</h2>
+      <div id="ocList"></div>
+    </section>
+
+    <!-- その日の詳細 -->
+    <section id="viewDay" hidden>
+      <button type="button" class="oc-back" id="ocBack">◀ もどる</button>
+      <h2 class="oc-day-title" id="ocDayTitle"></h2>
+      <p class="oc-day-state" id="ocDayState"></p>
+
+      <div id="ocTotalsBox" class="oc-box" hidden>
+        <h3>作るもの（この日の合計）</h3>
+        <ul id="ocTotals" class="oc-totals"></ul>
+      </div>
+
+      <h3 class="oc-h3" id="ocResvTitle">予約</h3>
+      <div id="ocResv"></div>
+
+      <div class="oc-box oc-edit" id="ocEdit">
+        <h3>お休み・営業時間を変える</h3>
+        <p id="ocLocked" class="oc-locked" hidden></p>
+        <div id="ocActions">
+          <button type="button" class="oc-btn closed" data-action="closed">この日を休みにする</button>
+          <button type="button" class="oc-btn hours" id="ocShowHours">営業時間を変える</button>
+          <div id="ocHours" class="oc-hours" hidden>
+            <label>開店 <select id="ocOpen"></select></label>
+            <span>〜</span>
+            <label>閉店 <select id="ocClose"></select></label>
+            <button type="button" class="oc-btn hours" data-action="hours">この時間にする</button>
+          </div>
+          <button type="button" class="oc-btn regular" data-action="regular">いつもどおりに戻す</button>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <div id="ocSheet" class="oc-sheet" hidden>
-    <div class="oc-sheet-inner" role="dialog" aria-modal="true" aria-labelledby="ocSheetTitle">
-      <h3 id="ocSheetTitle"></h3>
-      <p id="ocSheetState" class="oc-state"></p>
-      <p id="ocSheetLocked" class="oc-locked" hidden></p>
-      <div id="ocActions">
-        <button type="button" class="oc-btn closed" data-action="closed">この日を休みにする</button>
-        <button type="button" class="oc-btn hours" id="ocShowHours">営業時間を変える</button>
-        <div id="ocHours" class="oc-hours" hidden>
-          <label>開店 <select id="ocOpen"></select></label>
-          <span>〜</span>
-          <label>閉店 <select id="ocClose"></select></label>
-          <button type="button" class="oc-btn hours" data-action="hours">この時間にする</button>
-        </div>
-        <button type="button" class="oc-btn regular" data-action="regular">いつもどおりに戻す</button>
-      </div>
-      <button type="button" class="oc-btn cancel" id="ocClose2">閉じる</button>
-    </div>
-  </div>
-
-  <div id="ocBusy" class="oc-busy" hidden><p>保存しています…</p></div>
+  <div id="ocBusy" class="oc-busy" hidden><p id="ocBusyText">読み込み中…</p></div>
 
   <div id="ocConfig" data-liff-id="{{ liff_id }}" hidden></div>
   {% if liff_id %}<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>{% endif %}
-  <script src="{% static 'lineops/owner_calendar.js' %}?v=20261209c"></script>
+  <script src="{% static 'lineops/owner_calendar.js' %}?v=20261209d"></script>
 </body>
 </html>

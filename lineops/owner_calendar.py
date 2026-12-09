@@ -274,16 +274,16 @@ def api_session(request):
     return JsonResponse({"ok": True, "token": token})
 
 
-def _api_guard(request):
+def _api_guard(request, need_calendar: bool = True):
     from calendarapp.store_calendar import is_enabled
     from sakapansite.security import check_rate_limit
 
-    if not check_rate_limit(request, "owner-calendar", limit=120, window_seconds=600):
+    if not check_rate_limit(request, "owner-calendar", limit=200, window_seconds=600):
         return None, _deny("操作が多すぎます。しばらく待ってからお試しください。", 429)
     user = _user_from(request)
     if user is None:
         return None, _deny()
-    if not is_enabled():
+    if need_calendar and not is_enabled():
         return None, _deny("カレンダーの連携が設定されていません。開発担当にお知らせください。", 503)
     return user, None
 
@@ -444,3 +444,91 @@ def _tell_developer(user: LineUser, d: date, what: str, count: int) -> None:
         )
     except Exception as exc:
         logger.error("Discord notify failed: %s", type(exc).__name__)
+
+
+# ---- 予約の確認（その日の詳細・予約一覧） ------------------------------------------
+
+ACTIVE = ("received", "confirmed")
+LIST_DAYS = 14
+
+
+def _reservation_card(r, contact) -> dict:
+    items = [{"name": i.item_name_snapshot, "qty": i.quantity} for i in r.items.all()]
+    return {
+        "time": _hm(r.time_slot),
+        "type": r.reservation_type,
+        "type_label": "持ち帰り" if r.reservation_type == "pickup" else "お席",
+        "guests": r.guests if r.reservation_type == "seat" else None,
+        "seating": r.get_seating_preference_display() if r.reservation_type == "seat" and r.seating_preference != "any" else "",
+        "items": items,
+        "name": contact.name if contact else "",
+        "phone": contact.phone if contact else "",
+        "note": contact.note if contact else "",
+        "pending": r.status == "received",
+        "code": r.booking_code,
+    }
+
+
+def day_detail(d: date) -> dict:
+    from calendarapp.models import Reservation
+
+    from .models import ReservationContact
+
+    rs = list(
+        Reservation.objects.filter(date=d, status__in=ACTIVE).prefetch_related("items").order_by("time_slot", "created_at")
+    )
+    contacts = {c.reservation_id: c for c in ReservationContact.objects.filter(reservation__in=rs)}
+    cards = [_reservation_card(r, contacts.get(r.pk)) for r in rs]
+    totals: dict[str, int] = {}
+    for card in cards:
+        for item in card["items"]:
+            totals[item["name"]] = totals.get(item["name"], 0) + item["qty"]
+    return {
+        "date": d.isoformat(),
+        "label": _label(d),
+        "reservations": cards,
+        "totals": [{"name": k, "qty": v} for k, v in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))],
+        "seat_guests": sum(c["guests"] or 0 for c in cards if c["type"] == "seat"),
+    }
+
+
+@never_cache
+@require_GET
+def api_detail(request):
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    today = timezone.localdate()
+    try:
+        d = date.fromisoformat(request.GET.get("date", "")[:10])
+    except ValueError:
+        return _deny("日付が正しくありません。", 400)
+    if not (today - timedelta(days=62) <= d <= today + timedelta(days=400)):
+        return _deny("この日は表示できません。", 400)
+    return JsonResponse({"ok": True, **day_detail(d)})
+
+
+@never_cache
+@require_GET
+def api_upcoming(request):
+    from calendarapp.models import Reservation
+
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    today = timezone.localdate()
+    rs = (
+        Reservation.objects.filter(date__gte=today, date__lte=today + timedelta(days=LIST_DAYS), status__in=ACTIVE)
+        .prefetch_related("items")
+        .order_by("date", "time_slot")
+    )
+    days: list[dict] = []
+    for r in rs:
+        if not days or days[-1]["date"] != r.date.isoformat():
+            days.append({"date": r.date.isoformat(), "label": _label(r.date), "today": r.date == today, "count": 0, "items": 0, "pending": 0, "times": []})
+        day = days[-1]
+        day["count"] += 1
+        day["items"] += sum(i.quantity for i in r.items.all())
+        day["pending"] += r.status == "received"
+        day["times"].append(_hm(r.time_slot))
+    return JsonResponse({"ok": True, "days": days, "span": LIST_DAYS})

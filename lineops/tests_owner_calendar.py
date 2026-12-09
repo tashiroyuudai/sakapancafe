@@ -207,4 +207,53 @@ class LiffSessionTests(TestCase):
         from lineops import richmenu
 
         self.assertEqual(richmenu._action("カレンダー", "action=calendar"), {"type": "uri", "uri": "https://liff.line.me/1234-abcd"})
-        self.assertEqual(richmenu._action("予約確認", "action=reservations")["type"], "postback")
+        self.assertEqual(richmenu._action("予約確認", "action=reservations")["uri"], "https://liff.line.me/1234-abcd?view=list")
+
+
+@CAL
+class ReservationDetailTests(TestCase):
+    def setUp(self):
+        from calendarapp.models import PickupItem
+        from lineops.models import ReservationContact
+        from sakapansite.models import Category, Menu
+
+        cache.clear()
+        self.user = LineUser.objects.create(user_id="Uowner", role=LineUser.ROLE_OWNER)
+        self.token = signing.dumps({"u": self.user.pk}, salt=oc.SALT, compress=True)
+        self.day = timezone.localdate() + timedelta(days=2)
+        cat = Category.objects.create(category="パン", sort_order=1)
+        bread = Menu.objects.create(title="塩パン", category=cat, price=200)
+        sand = Menu.objects.create(title="たまごサンド", category=cat, price=500)
+        a = Reservation.objects.create(date=self.day, time_slot=time(11, 0), reservation_type="pickup", guests=12, status="confirmed")
+        PickupItem.objects.create(reservation=a, menu_item=bread, item_name_snapshot="塩パン", quantity=10)
+        PickupItem.objects.create(reservation=a, menu_item=sand, item_name_snapshot="たまごサンド", quantity=2)
+        ReservationContact.objects.create(reservation=a, name="甲府 花子", phone="090-1111-2222", note="10時半に伺うかも")
+        b = Reservation.objects.create(date=self.day, time_slot=time(13, 0), guests=3, seating_preference="table", status="received")
+        PickupItem.objects.create(reservation=b, menu_item=bread, item_name_snapshot="塩パン", quantity=3)
+        Reservation.objects.create(date=self.day, time_slot=time(14, 0), status="cancelled")
+
+    def get(self, url, token=None):
+        return self.client.get(url, HTTP_X_OWNER_TOKEN=self.token if token is None else token)
+
+    def test_detail_with_totals(self):
+        res = self.get(f"/line/calendar/api/detail?date={self.day.isoformat()}")
+        data = res.json()
+        self.assertEqual(res["Cache-Control"].count("no-store"), 1)
+        self.assertEqual([r["time"] for r in data["reservations"]], ["11:00", "13:00"])
+        self.assertEqual(data["totals"], [{"name": "塩パン", "qty": 13}, {"name": "たまごサンド", "qty": 2}])
+        first, second = data["reservations"]
+        self.assertEqual((first["name"], first["phone"], first["note"]), ("甲府 花子", "090-1111-2222", "10時半に伺うかも"))
+        self.assertIsNone(first["guests"])
+        self.assertEqual((second["guests"], second["pending"], second["name"]), (3, True, ""))
+        self.assertEqual(data["seat_guests"], 3)
+
+    def test_upcoming_list(self):
+        data = self.get("/line/calendar/api/upcoming").json()
+        self.assertEqual(len(data["days"]), 1)
+        day = data["days"][0]
+        self.assertEqual((day["count"], day["items"], day["pending"], day["times"]), (2, 15, 1, ["11:00", "13:00"]))
+
+    def test_requires_token(self):
+        self.assertEqual(self.get(f"/line/calendar/api/detail?date={self.day.isoformat()}", token="bad").status_code, 401)
+        self.assertEqual(self.get("/line/calendar/api/upcoming", token="").status_code, 401)
+        self.assertEqual(self.get("/line/calendar/api/detail?date=2000-01-01").status_code, 400)

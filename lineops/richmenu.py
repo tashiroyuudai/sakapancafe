@@ -23,8 +23,8 @@ BRAND = (11, 85, 96)
 CREAM = (250, 246, 238)
 
 BUTTONS = [
-    ("カレンダー", "休み・営業時間の登録", "action=calendar"),
-    ("予約確認", "今日から7日間の予約", "action=reservations"),
+    ("カレンダー", "予約・休み・営業時間", "action=calendar"),
+    ("予約確認", "日ごとの予約と注文", "action=reservations"),
 ]
 
 
@@ -56,6 +56,8 @@ def _action(title: str, data: str) -> dict:
     liff_id = getattr(settings, "LINE_LIFF_ID", "")
     if data == "action=calendar" and liff_id:
         return {"type": "uri", "uri": f"https://liff.line.me/{liff_id}"}
+    if data == "action=reservations" and liff_id:
+        return {"type": "uri", "uri": f"https://liff.line.me/{liff_id}?view=list"}
     return {"type": "postback", "data": data, "displayText": title}
 
 

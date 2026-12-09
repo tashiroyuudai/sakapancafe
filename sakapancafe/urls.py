@@ -37,6 +37,8 @@ urlpatterns = [
     path("line/calendar/", owner_calendar.page),
     path("line/calendar/api/month", owner_calendar.api_month),
     path("line/calendar/api/session", owner_calendar.api_session),
+    path("line/calendar/api/detail", owner_calendar.api_detail),
+    path("line/calendar/api/upcoming", owner_calendar.api_upcoming),
     path("line/calendar/api/day", owner_calendar.api_day),
     path(settings.ADMIN_URL, admin.site.urls),
     # ブラウザや検索エンジンがサイト直下に探しに来るファビコン

@@ -34,11 +34,11 @@ def is_test_name(name: str) -> bool:
 
 
 def recipients(*, test_only: bool = False) -> list[LineUser]:
-    users = LineUser.objects.filter(is_active=True)
+    users = LineUser.objects.filter(is_active=True, blocked_at__isnull=True)
     if test_only:
         return list(users.filter(role=LineUser.ROLE_DEVELOPER))
     roles = [LineUser.ROLE_OWNER]
-    # 店主がまだ登録されていない間は、開発者に届ける（開発者が店主へ転送する）
+    # 店主がまだ登録されていない間・店主が LINE をブロックしている間は、開発者に届ける（開発者が店主へ転送する）
     if line_api.test_mode_on() or not users.filter(role=LineUser.ROLE_OWNER).exists():
         roles.append(LineUser.ROLE_DEVELOPER)
     return list(users.filter(role__in=roles).order_by("role"))

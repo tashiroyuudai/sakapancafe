@@ -74,6 +74,21 @@ class PushTests(TestCase):
         self.assertTrue(notify.push_text("hi"))
         self.assertEqual(self.sent, ["Udev"])
 
+    def test_blocked_owner_goes_to_developer(self):
+        from lineops.webhook import handle_event
+
+        ev = {"source": {"type": "user", "userId": "Uowner"}}
+        with mock.patch("lineops.webhook._dev_alert") as alert, mock.patch("lineops.richmenu.link"):
+            handle_event({**ev, "type": "unfollow"})
+            self.assertIn("開発者の LINE に届けます", alert.call_args[0][1])
+            self.assertTrue(notify.push_text("hi"))
+            self.assertEqual(self.sent, ["Udev"])
+            handle_event({**ev, "type": "follow", "replyToken": ""})
+            self.assertIn("解除", alert.call_args[0][0])
+        self.sent.clear()
+        self.assertTrue(notify.push_text("hi"))
+        self.assertEqual(self.sent, ["Uowner"])
+
     def test_nobody_registered_falls_back(self):
         LineUser.objects.all().update(is_active=False)
         self.assertFalse(notify.push_text("hi"))

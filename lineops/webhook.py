@@ -101,10 +101,26 @@ def handle_event(event: dict) -> None:
             from . import richmenu
 
             richmenu.link(user)  # ブロック解除などで付け直す
+            if user.blocked_at:
+                LineUser.objects.filter(pk=user.pk).update(blocked_at=None)
+                if user.role == LineUser.ROLE_OWNER:
+                    _dev_alert(
+                        f"管理専用LINEのブロックを{user.get_role_display()}（{user.display_name}）が解除しました",
+                        "これからの通知は、また店主の LINE に届きます。",
+                    )
         return
     if kind == "unfollow":
         if user is not None:
-            _dev_alert(f"管理専用LINEを{user.get_role_display()}（{user.display_name}）がブロック・削除しました（要確認）", "通知が届かなくなっています。")
+            LineUser.objects.filter(pk=user.pk).update(blocked_at=timezone.now())
+            if user.role == LineUser.ROLE_OWNER:
+                body = (
+                    "店主の LINE には通知が届きません。ブロックが解除されるまで、予約・お問い合わせの通知は"
+                    "開発者の LINE に届けます（開発者の LINE にも届かないときは Discord へ）。\n"
+                    "店主に、LINE の「管理専用LINE」のブロック解除をお願いしてください。"
+                )
+            else:
+                body = "開発者の LINE には通知が届きません。"
+            _dev_alert(f"管理専用LINEを{user.get_role_display()}（{user.display_name}）がブロック・削除しました（要確認）", body)
         return
     if kind == "postback":
         if user is not None:

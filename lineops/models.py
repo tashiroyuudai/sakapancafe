@@ -17,6 +17,7 @@ class LineUser(models.Model):
     role = models.CharField("役割", max_length=20, choices=ROLE_CHOICES)
     display_name = models.CharField("LINE の表示名（登録時点）", max_length=100, blank=True)
     is_active = models.BooleanField("有効", default=True)
+    blocked_at = models.DateTimeField("ブロックされた日時", null=True, blank=True)  # ブロック中は通知を開発者へ回す
     created_at = models.DateTimeField("登録日時", auto_now_add=True)
 
     class Meta:

@@ -454,7 +454,7 @@ def validate_and_create_reservation(
     subject = f"【{store_settings.store_name}】新しい{type_label}（{reservation.booking_code}）"
     # まず管理専用LINE（店主）へ。届けられなかったとき（店主が未登録・無料枠切れ等）は Discord へ
     from lineops.flow import reservation_buttons
-    from lineops.notify import is_test_name, push
+    from lineops.notify import is_test_name, push, tell_discord_sent
 
     # LINE は Discord 向けの記号の無害化が不要なので、お客様の入力をそのまま並べる
     plain = [
@@ -473,6 +473,14 @@ def validate_and_create_reservation(
         messages.append(reservation_buttons(reservation.pk, has_note=bool(note)))  # 受ける／お断りする（／確認する）
     if push(messages, test_only=is_test_name(name)):
         notif_status = "sent"
+        when = f"{reservation.date.month}/{reservation.date.day} {reservation.time_slot:%H:%M}〜"
+        kind = f"{reservation.guests}名の予約" if res_type == "seat" else "持ち帰りの予約"
+        summary = [
+            f"予約番号: {reservation.booking_code}",
+            "状態: " + ("確認待ち（店主の返事待ち）" if reservation.status == "received" else "確定"),
+            "※ お名前・連絡先は載せていません",
+        ]
+        tell_discord_sent(f"{when} {kind}が入りました", summary, test_only=is_test_name(name), event="reservation")
     else:
         notif_status = notify_staff(subject, "\n".join(detail_lines), event="reservation")
 

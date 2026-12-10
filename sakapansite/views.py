@@ -255,7 +255,7 @@ def contact_submit_api(request):
     # まず管理専用LINE（店主）へ。届けられなかったときは Discord へ
     from lineops.flow import inquiry_buttons
     from lineops.models import Inquiry
-    from lineops.notify import is_test_name, push
+    from lineops.notify import is_test_name, push, tell_discord_sent
 
     line_text = (
         "新しいお問い合わせが届きました。\n\n"
@@ -267,6 +267,12 @@ def contact_submit_api(request):
     messages = [{"type": "text", "text": line_text[:5000]}, inquiry_buttons(inquiry.pk)]
     if push(messages, test_only=is_test):
         notif_status = "sent"
+        tell_discord_sent(
+            "お問い合わせが届きました",
+            [f"受信日時: {timezone.localtime():%Y-%m-%d %H:%M}", "※ お名前・連絡先・内容は載せていません"],
+            test_only=is_test,
+            event="contact",
+        )
     else:
         notif_status = notify_staff(f"【{store.store_name}】新しいお問い合わせ", "\n".join(lines), event="contact")
     if notif_status == "failed":

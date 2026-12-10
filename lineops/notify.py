@@ -71,6 +71,27 @@ def _dev_alert(subject: str, body: str) -> None:
         logger.error("Discord alert failed: %s", type(exc).__name__)
 
 
+def tell_discord_sent(what: str, details: list[str], *, test_only: bool = False, event: str = "") -> None:
+    """LINE に送れた連絡を、開発者の Discord にも控えとして知らせる（見守り用）。
+
+    お名前・連絡先・お問い合わせの中身などの個人情報は載せない（呼び出し側で渡さないこと）。
+    """
+    users = recipients(test_only=test_only)
+    if test_only:
+        where = "開発者の LINE に送信済み・テスト"
+    elif any(u.role == LineUser.ROLE_OWNER for u in users):
+        where = "店主の LINE に送信済み"
+    else:
+        where = "開発者の LINE に送信済み・店主には届かないため"
+    from sakapansite.models import StoreSettings
+    from sakapansite.notifications import send_discord
+
+    try:
+        send_discord(f"【{StoreSettings.get_solo().store_name}】{what}（{where}）", "\n".join(details), event=event)
+    except Exception as exc:
+        logger.error("Discord copy failed: %s", type(exc).__name__)
+
+
 def push(messages: list[dict], *, test_only: bool = False) -> bool:
     """宛先全員に送る。店主（test_only か店主未登録なら開発者）に届けば True。"""
     if not line_api.enabled():

@@ -80,10 +80,16 @@ class SubmitTests(TestCase):
             "reservation_type": "seat", "date": self.day.isoformat(), "time_slot": "12:00", "guests": 2,
             "name": "甲府 花子", "email": "hanako@example.com", "note": "",
         }
-        with mock.patch("lineops.notify.push", return_value=True) as push:
+        LineUser.objects.create(user_id="Uowner", role=LineUser.ROLE_OWNER)
+        with mock.patch("lineops.notify.push", return_value=True) as push,                 mock.patch("sakapansite.notifications.send_discord") as discord:
             res = self.client.post(reverse("calendarapp:reservation-submit-api"), data=json.dumps(payload), content_type="application/json")
         self.assertEqual(res.status_code, 201, res.content)
         r = Reservation.objects.get()
+        copy = " ".join(discord.call_args[0])
+        self.assertIn(f"{self.day.month}/{self.day.day} 12:00〜 2名の予約が入りました（店主の LINE に送信済み）", copy)
+        self.assertIn(r.booking_code, copy)
+        for secret in ("花子", "hanako"):
+            self.assertNotIn(secret, copy)
         self.assertEqual(r.contact.email, "hanako@example.com")
         messages = push.call_args[0][0]
         self.assertEqual(messages[1]["template"]["type"], "buttons")
@@ -102,13 +108,18 @@ class SubmitTests(TestCase):
         self.assertNotIn("phone", res.json()["errors"])
 
     def test_inquiry_is_stored_with_buttons(self):
-        with mock.patch("lineops.notify.push", return_value=True) as push:
+        LineUser.objects.create(user_id="Uowner", role=LineUser.ROLE_OWNER, blocked_at=timezone.now())
+        with mock.patch("lineops.notify.push", return_value=True) as push,                 mock.patch("sakapansite.notifications.send_discord") as discord:
             res = self.client.post(
                 "/api/contact/",
                 data=json.dumps({"name": "山田", "email": "a@example.com", "message": "質問です"}),
                 content_type="application/json",
             )
         self.assertEqual(res.status_code, 201, res.content)
+        copy = " ".join(discord.call_args[0])
+        self.assertIn("お問い合わせが届きました（開発者の LINE に送信済み・店主には届かないため）", copy)
+        for secret in ("山田", "a@example.com", "質問"):
+            self.assertNotIn(secret, copy)
         self.assertEqual(Inquiry.objects.get().message, "質問です")
         self.assertEqual(push.call_args[0][0][1]["template"]["actions"][0]["label"], "返事をする")
 

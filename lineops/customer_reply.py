@@ -146,11 +146,17 @@ def _tell_owner(c: ReservationContact) -> None:
     from sakapansite.notifications import notify_staff
 
     from .flow import customer_messages
-    from .notify import is_test_name, push
+    from .notify import is_test_name, push, tell_discord_sent
 
-    if push(customer_messages(c), test_only=is_test_name(c.name)):
-        return
     r = c.reservation
     what = "キャンセルのお願い" if c.customer_request == "cancel" else "メッセージ"
+    if push(customer_messages(c), test_only=is_test_name(c.name)):
+        tell_discord_sent(
+            f"{r.date.month}/{r.date.day} {r.time_slot:%H:%M}〜の予約のお客様から{what}が届きました",
+            [f"予約番号: {r.booking_code}", "※ お名前・内容は載せていません"],
+            test_only=is_test_name(c.name),
+            event="reservation",
+        )
+        return
     body = f"予約番号: {r.booking_code}\n日時: {r.date:%Y-%m-%d} {r.time_slot:%H:%M}\n\nお客様の{what}:\n{c.customer_message or '（なし）'}"
     notify_staff(f"【{StoreSettings.get_solo().store_name}】予約のお客様から{what}が届きました", body, event="reservation")

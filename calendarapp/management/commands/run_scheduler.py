@@ -7,7 +7,8 @@
 - 毎朝 8:00: 健康診断（証明書・ディスク・メモリ・バックアップ・取り込み）。問題があるときだけ開発者の Discord へ
 - 5分ごと: 動いている印（heartbeat）を残す。見張り用ページ /healthz がこれを見る
 - 毎分: 店主が未対応の予約・お問い合わせの見張り（期限を過ぎたら開発者の Discord へ）
-- 毎日 0:10: 期限が来たお客様情報の削除（予約日の翌日・お問い合わせは30日）
+- 毎日 0:10: 期限が来たお客様情報の削除（予約日の翌日・お問い合わせは30日）と、古い閲覧の集計の削除
+- 毎週月曜 8:30: 先週のサイトの見られ方（閲覧の集計）を Discord へ
 起動直後にも1回取り込む。時刻は settings.TIME_ZONE（日本時間）。
 """
 import calendar as pycal
@@ -27,6 +28,7 @@ IMAGE_DAYS_BEFORE_END = 2
 REMINDER_TIME = (10, 0)
 HEALTH_TIME = (8, 0)
 PURGE_TIME = (0, 10)
+WEEKLY_STATS_TIME = (8, 30)  # 月曜
 
 
 def image_day(year: int, month: int) -> int:
@@ -64,6 +66,7 @@ class Command(BaseCommand):
                     self.send_image(now.date(), marker)
                 self.morning_list(now)
                 self.owner_tasks(now)
+                self.weekly_stats(now)
             pytime.sleep(20)
 
     def morning_list(self, now):
@@ -107,11 +110,35 @@ class Command(BaseCommand):
             from lineops.tasks import purge
 
             counts = purge(now.date())
+            from sakapansite.stats import purge_old
+
+            counts["stats"] = purge_old(now.date())
             mark("purge")
             self.stdout.write(f"purged: {counts}")
         except Exception as exc:
             logger.error("purge failed: %s", type(exc).__name__)
             self.stderr.write(f"purge failed: {type(exc).__name__}")
+
+    def weekly_stats(self, now):
+        """毎週月曜 8:30 以降に1回だけ、先週のまとめを Discord へ。"""
+        from sakapansite.health import last, mark
+
+        if now.weekday() != 0 or (now.hour, now.minute) < WEEKLY_STATS_TIME:
+            return
+        done = last("weekly_stats")
+        if done and timezone.localtime(done).date() == now.date():
+            return
+        mark("weekly_stats")  # 失敗しても同じ日に何度も送らない
+        try:
+            from sakapansite.notifications import discord_enabled
+            from sakapansite.stats import send_weekly
+
+            if discord_enabled():
+                send_weekly(now.date())
+                self.stdout.write("weekly stats sent")
+        except Exception as exc:
+            logger.error("weekly stats failed: %s", type(exc).__name__)
+            self.stderr.write(f"weekly stats failed: {type(exc).__name__}")
 
     def sync(self):
         from calendarapp.store_calendar import is_enabled, sync_store_calendar

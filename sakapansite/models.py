@@ -379,3 +379,20 @@ class CalendarBackground(models.Model):
 
     def __str__(self):
         return f"{self.year}年{self.month}月"
+
+
+class PageStat(models.Model):
+    """閲覧の傾向の集計（日ごとの合計の数だけ）。個人を見分ける情報は持たない。"""
+
+    date = models.DateField("日付")
+    key = models.CharField("できごと", max_length=64)
+    count = models.PositiveIntegerField("回数", default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["date", "key"], name="unique_pagestat_date_key")]
+        indexes = [models.Index(fields=["date"])]
+        verbose_name = "閲覧の集計"
+        verbose_name_plural = "閲覧の集計"
+
+    def __str__(self):
+        return f"{self.date} {self.key} {self.count}"

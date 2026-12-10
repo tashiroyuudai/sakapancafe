@@ -1,6 +1,14 @@
 (function () {
   "use strict";
 
+  // 閲覧の傾向の計測（track.js）。読み込めていなくても何も起きない
+  function track(key) {
+    if (window.skpTrack) { window.skpTrack(key); }
+  }
+  function trackErrors(prefix, errs) {
+    Object.keys(errs).forEach(function (k) { track("e:" + prefix + "-" + k.replace(/^_/, "")); });
+  }
+
   function getCookie(name) {
     const cookies = document.cookie ? document.cookie.split(";") : [];
     for (let i = 0; i < cookies.length; i += 1) {
@@ -271,6 +279,7 @@
           selectedTime = "";
           renderCalendar();
           fetchDayAvailability(selectedDate);
+          track("f:res-date");
         });
       });
     }
@@ -362,6 +371,7 @@
         btn.addEventListener("click", function () {
           selectedTime = btn.getAttribute("data-slot-time");
           renderSlots(lastDayData);
+          track("f:res-time");
         });
       });
     }
@@ -506,8 +516,12 @@
     });
 
     if (resForm) {
+      resForm.addEventListener("input", function (ev) {
+        if (ev.target && /^res(Name|Email|Phone|Note)$/.test(ev.target.id || "")) { track("f:res-input"); }
+      });
       resForm.addEventListener("submit", function (e) {
         e.preventDefault();
+        track("f:res-submit");
         if (resErrors) {
           resErrors.hidden = true;
           resErrors.innerHTML = "";
@@ -564,6 +578,7 @@
           .then(function (res) {
             if (!res.body.ok) {
               const errs = res.body.errors || { _form: "入力内容をご確認ください。" };
+              trackErrors("res", errs);
               const list = Object.keys(errs)
                 .map(function (k) {
                   return "<li>" + escapeHtml(errs[k]) + "</li>";
@@ -577,6 +592,7 @@
             }
 
             const b = res.body;
+            track("f:res-done");
             const itemsHtml =
               b.items && b.items.length
                 ? "<ul style='margin:6px 0 0;padding-left:18px;'>" +
@@ -626,6 +642,7 @@
             fetchDayAvailability(selectedDate);
           })
           .catch(function () {
+            track("e:res-network");
             if (resErrors) {
               resErrors.innerHTML = "通信エラーが発生しました。時間をおいて再度お試しください。";
               resErrors.hidden = false;
@@ -654,8 +671,10 @@
     const contactSuccess = document.getElementById("contactSuccess");
     const contactSubmitBtn = document.getElementById("contactSubmitBtn");
 
+    contactForm.addEventListener("input", function () { track("f:c-input"); });
     contactForm.addEventListener("submit", function (e) {
       e.preventDefault();
+      track("f:c-submit");
       if (contactErrors) {
         contactErrors.hidden = true;
         contactErrors.innerHTML = "";
@@ -700,6 +719,7 @@
         .then(function (res) {
           if (!res.body.ok) {
             const errs = res.body.errors || { _form: "入力内容をご確認ください。" };
+            trackErrors("c", errs);
             const list = Object.keys(errs)
               .map(function (k) {
                 return "<li>" + escapeHtml(errs[k]) + "</li>";
@@ -712,6 +732,7 @@
             return;
           }
 
+          track("f:c-done");
           const demoBanner =
             res.body.notification_status === "demo"
               ? '<div class="alert alert-demo">' + escapeHtml(res.body.notice) + "</div>"
@@ -725,6 +746,7 @@
           contactForm.reset();
         })
         .catch(function () {
+          track("e:c-network");
           if (contactErrors) {
             contactErrors.innerHTML = "通信エラーが発生しました。時間をおいて再度お試しください。";
             contactErrors.hidden = false;

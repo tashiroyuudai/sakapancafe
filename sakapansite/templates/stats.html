@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>閲覧の集計</title>
+  <style>
+    body { font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif; color: #1d3a40; background: #f6fbfb; margin: 0; line-height: 1.5; }
+    main { max-width: 960px; margin: 0 auto; padding: 16px; }
+    h1 { font-size: 1.4rem; margin: 8px 0; }
+    h2 { font-size: 1.1rem; margin: 0 0 8px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+    .box { background: #fff; border: 1px solid #d5e3e5; border-radius: 12px; padding: 12px 14px; }
+    .wide { grid-column: 1 / -1; }
+    .big { font-size: 2rem; font-weight: 700; }
+    .muted { color: #5a7177; font-size: .9rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+    td { padding: 4px 2px; border-bottom: 1px dashed #e3ecee; vertical-align: middle; }
+    td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 4.5em; }
+    td.bar { width: 40%; }
+    .b { height: 10px; background: #1b7fa6; border-radius: 5px; min-width: 2px; }
+    .b.o { background: #e67e22; }
+    .drop { color: #c0392b; font-size: .85rem; }
+    nav a { display: inline-block; margin: 0 6px 6px 0; padding: 4px 10px; border-radius: 8px; border: 1px solid #d5e3e5; background: #fff; color: #1d3a40; text-decoration: none; }
+    nav a.on { background: #1b7fa6; color: #fff; border-color: #1b7fa6; }
+    .days td.bar { width: 70%; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>閲覧の集計</h1>
+  <p class="muted">{{ s.first|date:"Y/n/j" }}〜{{ s.last|date:"n/j" }}（{{ s.days }}日間）。個人を見分ける情報は集めていません。数は「その出来事があったページ表示の回数」です。</p>
+  <nav>
+    {% for c in choices %}<a href="?days={{ c }}{% if with_today %}&today=1{% endif %}" class="{% if c == days %}on{% endif %}">{{ c }}日間</a>{% endfor %}
+    <a href="?days={{ days }}{% if not with_today %}&today=1{% endif %}">{% if with_today %}今日を含めない{% else %}今日も含める{% endif %}</a>
+  </nav>
+
+  <div class="grid">
+    <div class="box">
+      <h2>訪問</h2>
+      <div class="big">{{ s.visits }}<small class="muted"> 回</small></div>
+      <div class="muted">前の{{ s.days }}日間: {{ s.prev_visits }} 回／ページ表示 {{ s.views }} 回</div>
+    </div>
+    <div class="box">
+      <h2>端末</h2>
+      <table>{% for r in s.devices %}<tr><td>{{ r.label }}</td><td class="bar"><div class="b" style="width:{{ r.pct }}%"></div></td><td class="n">{{ r.pct }}%</td></tr>{% endfor %}</table>
+    </div>
+    <div class="box">
+      <h2>どこから来たか</h2>
+      <table>{% for r in s.sources %}<tr><td>{{ r.label }}</td><td class="bar"><div class="b" style="width:{{ r.pct }}%"></div></td><td class="n">{{ r.n }}</td></tr>{% empty %}<tr><td class="muted">まだありません</td></tr>{% endfor %}</table>
+    </div>
+
+    <div class="box">
+      <h2>トップページで見られた場所</h2>
+      <p class="muted">トップページの表示 {{ s.top_views }} 回のうち、その場所が画面に出た割合</p>
+      <table>{% for r in s.sections %}<tr><td>{{ r.label }}</td><td class="bar"><div class="b" style="width:{{ r.pct }}%"></div></td><td class="n">{{ r.pct }}%</td></tr>{% endfor %}</table>
+    </div>
+    <div class="box">
+      <h2>トップページのスクロール</h2>
+      <table>{% for r in s.depth %}<tr><td>{{ r.label }}</td><td class="bar"><div class="b" style="width:{{ r.pct }}%"></div></td><td class="n">{{ r.pct }}%</td></tr>{% endfor %}</table>
+    </div>
+    <div class="box">
+      <h2>ページ</h2>
+      <table>{% for r in s.pages %}{% if r.n %}<tr><td>{{ r.label }}</td><td class="bar"><div class="b" style="width:{{ r.pct }}%"></div></td><td class="n">{{ r.n }}</td></tr>{% endif %}{% endfor %}</table>
+    </div>
+
+    <div class="box">
+      <h2>予約の流れ（どこで止まるか）</h2>
+      <table>{% for r in s.res_funnel %}<tr><td>{{ r.label }}{% if r.drop %}<br><span class="drop">ここで {{ r.drop }} 減った</span>{% endif %}</td><td class="bar"><div class="b o" style="width:{{ r.pct }}%"></div></td><td class="n">{{ r.n }}</td></tr>{% endfor %}</table>
+      {% if s.res_errors %}<p class="muted">エラーになった項目: {% for r in s.res_errors %}{{ r.label }} {{ r.n }}{% if not forloop.last %}、{% endif %}{% endfor %}</p>{% endif %}
+      <p class="muted">日付は最初から今日（または明日）が選ばれているので、「日付を押した」を飛ばして進む人もいます。</p>
+    </div>
+    <div class="box">
+      <h2>お問い合わせの流れ</h2>
+      <table>{% for r in s.contact_funnel %}<tr><td>{{ r.label }}{% if r.drop %}<br><span class="drop">ここで {{ r.drop }} 減った</span>{% endif %}</td><td class="bar"><div class="b o" style="width:{{ r.pct }}%"></div></td><td class="n">{{ r.n }}</td></tr>{% endfor %}</table>
+      {% if s.contact_errors %}<p class="muted">エラーになった項目: {% for r in s.contact_errors %}{{ r.label }} {{ r.n }}{% if not forloop.last %}、{% endif %}{% endfor %}</p>{% endif %}
+    </div>
+
+    <div class="box wide">
+      <h2>押された所</h2>
+      <table>{% for c in s.clicks %}<tr><td>{{ c.label }}</td><td class="muted">{{ c.where }}</td><td class="n">{{ c.n }}</td></tr>{% empty %}<tr><td class="muted">まだありません</td></tr>{% endfor %}</table>
+    </div>
+
+    <div class="box wide days">
+      <h2>日ごとの訪問</h2>
+      <table>{% for d in s.daily %}<tr><td>{{ d.date|date:"n/j（D）" }}</td><td class="bar"><div class="b" style="width:{{ d.pct }}%"></div></td><td class="n">{{ d.n }}</td></tr>{% endfor %}</table>
+    </div>
+  </div>
+  <p class="muted">自分のアクセスを数えないようにするには、使う端末で一度 https://sakapancafe.com/?notrack=1 を開いてください（戻すときは ?notrack=0）。</p>
+</main>
+</body>
+</html>

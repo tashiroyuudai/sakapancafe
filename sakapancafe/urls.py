@@ -9,6 +9,7 @@ from django.views.generic import RedirectView
 
 from lineops.webhook import webhook as line_webhook
 from lineops import customer_reply, owner_calendar
+from sakapansite import stats
 from sakapansite.health import healthz
 from sakapansite.sitemaps import SITEMAPS
 
@@ -47,6 +48,8 @@ urlpatterns = [
     path("line/calendar/api/menus", owner_calendar.api_menus),
     path("line/calendar/api/slots", owner_calendar.api_slots),
     path("line/calendar/api/reservation", owner_calendar.api_reservation),
+    path("api/s", stats.collect),
+    path(settings.ADMIN_URL + "stats/", admin.site.admin_view(stats.dashboard), name="stats-dashboard"),
     path(settings.ADMIN_URL, admin.site.urls),
     # ブラウザや検索エンジンがサイト直下に探しに来るファビコン
     path("favicon.ico", RedirectView.as_view(url=static_url("assets/favicon.ico"), permanent=True)),

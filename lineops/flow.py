@@ -337,6 +337,11 @@ def _on_inquiry(user: LineUser, iid: str, action: str, token: str) -> None:
         line_api.reply(token, ["このお問い合わせは、もう済んでいるか、30日たって削除されています。"])
         return
     if action == "dismiss":
+        at = timezone.localtime(inquiry.created_at)
+        _tell_answered(
+            user, f"{at.month}/{at.day} {at:%H:%M} のお問い合わせを、返事なしで終わりにしました",
+            ["※ お名前・内容は載せていません"], test=inquiry.is_test, event="contact",
+        )
         inquiry.delete()
         Conversation.objects.filter(user=user, kind=Conversation.KIND_INQUIRY, target_id=inquiry.pk).delete()
         _reply_with_next(user, token, "返事をしないで、終わりにしました。")
@@ -406,13 +411,66 @@ def _dev_alert(subject: str, body: str) -> None:
     alert(subject, body)
 
 
+ANSWER_LABELS = {
+    "accept": "受けました（確定）",
+    "decline": "お断りしました",
+    "hold": "保留にして、お客様に質問しました",
+    "message": "お客様に返事をしました",
+    "cancel": "キャンセルを受けました",
+}
+
+
+def _tell_answered(user: LineUser, subject: str, lines: list[str], *, test: bool, event: str) -> None:
+    """店主が返信したことを、開発者の Discord に控えとして知らせる（お名前・内容は載せない）。"""
+    from sakapansite.models import StoreSettings
+    from sakapansite.notifications import send_discord
+
+    who = "テスト・" if test else ""
+    who += user.get_role_display()
+    try:
+        send_discord(f"【{StoreSettings.get_solo().store_name}】{subject}（{who}が返信）", "\n".join(lines), event=event)
+    except Exception as exc:
+        logger.error("Discord answered notice failed: %s", type(exc).__name__)
+
+
+def _when(r) -> str:
+    return f"{r.date.month}/{r.date.day} {r.time_slot:%H:%M}〜"
+
+
 def _send(user: LineUser, conv: Conversation, token: str) -> None:
-    if conv.kind == Conversation.KIND_INQUIRY:
+    from .notify import is_test_name
+
+    kind, decision, target, added = conv.kind, conv.decision, conv.target_id, bool(conv.addendum)
+    # 送ったあとは連絡先・お問い合わせが消えることがあるので、先に控えに使う情報を取っておく
+    if kind == Conversation.KIND_INQUIRY:
+        q = Inquiry.objects.filter(pk=target).first()
+        at = timezone.localtime(q.created_at) if q else None
+        received = f"{at.month}/{at.day} {at:%H:%M}" if at else ""
+        test = bool(q and q.is_test)
         done = _send_inquiry(conv, token)
     else:
+        from calendarapp.models import Reservation
+
+        c = ReservationContact.objects.filter(reservation_id=target).first()
+        test = bool(c and is_test_name(c.name))
         done = _send_reservation(conv, token)
-    if done:
-        _reply_with_next(user, token, done)
+    if not done:
+        return
+    note = "店からのひとこと: " + ("あり" if added else "なし")
+    if kind == Conversation.KIND_INQUIRY:
+        _tell_answered(user, f"{received} のお問い合わせに返信しました", [note, "※ お名前・内容は載せていません"], test=test, event="contact")
+    else:
+        r = Reservation.objects.filter(pk=target).first()
+        if r is not None:
+            what = f"{r.guests}名の予約" if r.reservation_type == "seat" else "持ち帰りの予約"
+            _tell_answered(
+                user,
+                f"{_when(r)} {what}に返信しました：{ANSWER_LABELS.get(decision, decision)}",
+                [f"予約番号: {r.booking_code}", note, "※ お名前・内容は載せていません"],
+                test=test,
+                event="reservation",
+            )
+    _reply_with_next(user, token, done)
 
 
 def _send_reservation(conv: Conversation, token: str) -> str | None:

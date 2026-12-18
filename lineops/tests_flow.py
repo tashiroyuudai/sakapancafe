@@ -155,6 +155,26 @@ class FlowTests(TestCase):
         self.assertTrue(ReservationContact.objects.exists())  # 予約日の翌日まで残す
         self.assertIn("他にありません", self.replies.last_texts()[0])
 
+    def test_discord_notice_when_answered(self):
+        with mock.patch("sakapansite.notifications.send_discord") as discord:
+            self.press(f"rv={self.r.pk}&a=decline")
+            self.assertTrue(flow.handle_text(self.user, "その日は貸切です。", "tok"))
+            discord.assert_not_called()  # 送るまでは知らせない
+            self.press(self.replies.last_data("はい"))
+        subject, body = discord.call_args[0][:2]
+        self.assertIn("1/10 12:00〜 2名の予約に返信しました：お断りしました（店主が返信）", subject)
+        self.assertIn(self.r.booking_code, body)
+        self.assertIn("店からのひとこと: あり", body)
+        for secret in ("花子", "貸切", "アレルギー"):
+            self.assertNotIn(secret, subject + body)
+
+    def test_discord_notice_for_inquiry(self):
+        q = Inquiry.objects.create(name="山田", email="a@example.com", message="質問です")
+        with mock.patch("sakapansite.notifications.send_discord") as discord:
+            self.press(f"iq={q.pk}&a=dismiss")
+        self.assertIn("お問い合わせを、返事なしで終わりにしました", discord.call_args[0][0])
+        self.assertNotIn("山田", " ".join(map(str, discord.call_args[0])))
+
     def test_typing_nashi_also_works(self):
         self.press(f"rv={self.r.pk}&a=accept")
         self.assertTrue(flow.handle_text(self.user, "なし", "tok"))

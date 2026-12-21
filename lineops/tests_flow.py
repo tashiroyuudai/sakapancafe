@@ -180,7 +180,7 @@ class FlowTests(TestCase):
         self.assertTrue(flow.handle_text(self.user, "なし", "tok"))
         self.assertNotIn("【店舗より】", self.replies.last_texts()[0])
 
-    def test_decline_with_message_deletes_contact(self):
+    def test_decline_keeps_contact_until_night(self):
         self.press(f"rv={self.r.pk}&a=decline")
         self.assertTrue(flow.handle_text(self.user, "その日は貸切です。", "tok"))
         self.assertIn("その日は貸切です。", self.replies.last_texts()[0])
@@ -188,6 +188,9 @@ class FlowTests(TestCase):
         self.r.refresh_from_db()
         self.assertEqual(self.r.status, "rejected")
         self.assertIn("その日は貸切です。", djmail.outbox[0].body)
+        # 開発者が直せるよう、その日の夜（0:10 の削除）までは残す
+        self.assertTrue(ReservationContact.objects.exists())
+        tasks.purge(timezone.localdate())
         self.assertFalse(ReservationContact.objects.exists())
 
     def test_no_asks_again(self):
@@ -287,7 +290,7 @@ class FlowTests(TestCase):
         self.press(self.replies.last_data("はい"))
         self.r.refresh_from_db()
         self.assertEqual(self.r.status, "cancelled")
-        self.assertFalse(ReservationContact.objects.exists())
+        self.assertTrue(ReservationContact.objects.exists())  # その日の夜の削除まで残す（開発者が直せるように）
         # 使い終わったリンクは使えない
         self.assertEqual(self.client.get("/api/reservation-reply/info", HTTP_X_REPLY_TOKEN=token).status_code, 404)
 
@@ -326,12 +329,21 @@ class FlowTests(TestCase):
         self.assertIn("駐車場はありますか", self.replies.last_texts()[0])
         self.press(self.replies.last_data("はい"))
         self.assertEqual(djmail.outbox[0].to, ["y@example.com"])
-        self.assertFalse(Inquiry.objects.exists())
+        q.refresh_from_db()  # 開発者が確かめられるよう30日までは残す
+        self.assertEqual((q.status, q.reply, q.handled_by), ("replied", "建物の駐車場をご利用いただけます。", self.user))
+        self.press(f"iq={q.pk}&a=reply")  # 返信済みのものには、もう返事できない
+        self.assertIn("もう済んでいる", self.replies.last_texts()[0])
 
         q2 = Inquiry.objects.create(name="鈴木", email="s@example.com", message="営業中ですか")
         self.press(f"iq={q2.pk}&a=dismiss")
-        self.assertFalse(Inquiry.objects.exists())
+        q2.refresh_from_db()
+        self.assertEqual(q2.status, "dismissed")
         self.assertEqual(len(djmail.outbox), 1)
+        self.r.delete()
+        self.assertIsNone(flow.next_item(self.user))  # 済んだものは「次」に出ない
+        from lineops import tasks
+
+        self.assertEqual(tasks.stale_items(), [])  # 放置の警告にも出ない
 
 
 @NO_EXTERNAL
@@ -398,3 +410,67 @@ class TaskTests(TestCase):
         self.assertFalse(Reservation.objects.filter(pk=test_r.pk).exists())
         self.assertTrue(Reservation.objects.filter(pk=real.pk).exists())
         self.assertTrue(Reservation.objects.filter(pk=later.pk).exists())
+
+
+@NO_EXTERNAL
+class DeveloperFixTests(TestCase):
+    """店主の操作ミスを、開発者が管理画面から直す。"""
+
+    def setUp(self):
+        from django.core import signing
+        from django.core.cache import cache
+
+        from lineops import owner_calendar as oc
+
+        cache.clear()
+        self.owner = LineUser.objects.create(user_id="Uowner", role=LineUser.ROLE_OWNER)
+        self.dev = LineUser.objects.create(user_id="Udev", role=LineUser.ROLE_DEVELOPER)
+        self.tokens = {u: signing.dumps({"u": u.pk}, salt=oc.SALT, compress=True) for u in (self.owner, self.dev)}
+        self.day = timezone.localdate() + timedelta(days=3)
+        self.r = Reservation.objects.create(date=self.day, time_slot=time(12, 0), guests=2, status="rejected")
+        ReservationContact.objects.create(reservation=self.r, name="甲府 花子", email="hanako@example.com")
+
+    def post(self, url, body, user=None):
+        return self.client.post(url, data=json.dumps(body), content_type="application/json",
+                                HTTP_X_OWNER_TOKEN=self.tokens[user or self.dev])
+
+    def test_developer_sees_declined_and_can_confirm(self):
+        detail = self.client.get(f"/line/calendar/api/detail?date={self.day.isoformat()}", HTTP_X_OWNER_TOKEN=self.tokens[self.dev]).json()
+        self.assertEqual((detail["reservations"][0]["status"], detail["reservations"][0]["fixable"]), ("rejected", True))
+        owner_view = self.client.get(f"/line/calendar/api/detail?date={self.day.isoformat()}", HTTP_X_OWNER_TOKEN=self.tokens[self.owner]).json()
+        self.assertEqual(owner_view["reservations"], [])
+
+        url = "/line/calendar/api/fix/reservation"
+        body = {"id": self.r.pk, "action": "confirm", "text": "失礼しました。お待ちしております。", "mail": True}
+        self.assertEqual(self.post(url, {**body, "send": True}, self.owner).status_code, 403)
+        preview = self.post(url, {**body, "send": False}).json()["preview"]
+        self.assertIn("確定", preview["subject"])
+        self.assertEqual(len(djmail.outbox), 0)  # 下書きでは送らない
+        with mock.patch("sakapansite.notifications.send_discord") as discord:
+            res = self.post(url, {**body, "send": True}).json()
+        self.assertTrue(res["ok"], res)
+        self.r.refresh_from_db()
+        self.assertEqual(self.r.status, "confirmed")
+        self.assertEqual(djmail.outbox[0].to, ["hanako@example.com"])
+        self.assertIn("失礼しました", djmail.outbox[0].body)
+        self.assertIn("開発者が直しました", discord.call_args[0][0])
+        self.assertNotIn("花子", " ".join(map(str, discord.call_args[0])))
+
+    def test_back_to_owner_queue(self):
+        res = self.post("/line/calendar/api/fix/reservation", {"id": self.r.pk, "action": "pending", "send": True}).json()
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(djmail.outbox), 0)
+        self.assertIn("まだお返事していない予約", flow.next_item(self.owner)[0]["text"])
+
+    def test_inquiry_reply_and_reopen(self):
+        q = Inquiry.objects.create(name="山田", email="y@example.com", message="駐車場は？", status="dismissed", handled_at=timezone.now())
+        url = "/line/calendar/api/fix/inquiry"
+        self.assertEqual(self.post(url, {"id": q.pk, "text": "", "send": True}).status_code, 400)
+        self.assertTrue(self.post(url, {"id": q.pk, "text": "建物の駐車場をどうぞ。", "send": True}).json()["ok"])
+        q.refresh_from_db()
+        self.assertEqual((q.status, q.reply, q.handled_by), ("replied", "建物の駐車場をどうぞ。", self.dev))
+        self.assertEqual(djmail.outbox[0].to, ["y@example.com"])
+        self.assertTrue(self.post(url, {"id": q.pk, "action": "reopen"}).json()["ok"])
+        q.refresh_from_db()
+        self.assertEqual(q.status, "")
+        self.assertIn("お問い合わせ", flow.next_item(self.owner)[0]["text"])

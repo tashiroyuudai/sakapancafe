@@ -83,7 +83,14 @@ class ReservationContact(models.Model):
 
 
 class Inquiry(models.Model):
-    """お問い合わせ。返信するために一時的に持つ。中身は暗号化し、返信・対応不要・30日経過で削除する。"""
+    """お問い合わせ。中身は暗号化し、受信から30日で削除する。
+
+    店主が返信・対応不要にしたあとも、開発者が対応を確かめられるよう30日までは残す（status で区別）。
+    """
+
+    STATUS_OPEN = ""
+    STATUS_REPLIED = "replied"
+    STATUS_DISMISSED = "dismissed"
 
 
     name = EncryptedTextField(blank=True, default="")
@@ -93,10 +100,14 @@ class Inquiry(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     stale_alerted_at = models.DateTimeField(null=True, blank=True)
     is_test = models.BooleanField(default=False)
+    status = models.CharField(max_length=10, blank=True, default="")  # "" 未対応 / replied / dismissed
+    handled_at = models.DateTimeField(null=True, blank=True)
+    handled_by = models.ForeignKey(LineUser, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    reply = EncryptedTextField(blank=True, default="")  # 店主が書いた返事の文（メールに差し込んだもの）
 
     class Meta:
-        verbose_name = "お問い合わせ（暗号化・未対応のもの）"
-        verbose_name_plural = "お問い合わせ（暗号化・未対応のもの）"
+        verbose_name = "お問い合わせ（暗号化・30日で削除）"
+        verbose_name_plural = "お問い合わせ（暗号化・30日で削除）"
 
 
 class Conversation(models.Model):

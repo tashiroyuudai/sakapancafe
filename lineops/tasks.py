@@ -87,7 +87,7 @@ def stale_items(now=None) -> list[tuple[object, str]]:
                 (c, f"・{what} {r.booking_code}（{r.date:%m/%d} {r.time_slot:%H:%M} {r.get_reservation_type_display()}）"
                     f" 届いた時刻 {timezone.localtime(since):%m/%d %H:%M}")
             )
-    for q in Inquiry.objects.filter(stale_alerted_at__isnull=True).only("id", "created_at", "stale_alerted_at"):
+    for q in Inquiry.objects.filter(stale_alerted_at__isnull=True, status=Inquiry.STATUS_OPEN).only("id", "created_at", "stale_alerted_at"):
         if due_at(q.created_at, store) <= now:
             found.append((q, f"・お問い合わせ（受信 {timezone.localtime(q.created_at):%m/%d %H:%M}）"))
     return found

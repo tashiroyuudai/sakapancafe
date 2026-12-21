@@ -105,6 +105,10 @@ def _fetch(first: date, last: date) -> list[dict]:
 
 # ---- テスト予約（お名前が「テスト」で始まる）は店主には見せない --------------------
 
+def _is_dev(user) -> bool:
+    return user is not None and user.role == LineUser.ROLE_DEVELOPER
+
+
 def _hide_tests(user) -> bool:
     return user is None or user.role != LineUser.ROLE_DEVELOPER
 
@@ -341,6 +345,7 @@ def api_month(request):
             "days": days,
             "regular": [f"{store.open_time:%H:%M}", f"{store.close_time:%H:%M}"],
             "name": user.get_role_display(),
+            "developer": user.role == LineUser.ROLE_DEVELOPER,
         }
     )
 
@@ -492,21 +497,32 @@ def _reservation_card(r, contact) -> dict:
     }
 
 
-def day_detail(d: date, hide_tests: bool = True) -> dict:
+def day_detail(d: date, hide_tests: bool = True, developer: bool = False) -> dict:
+    """その日の予約。開発者には、お断り・キャンセル済みでも連絡先が残っているもの（直せるもの）も見せる。"""
     from calendarapp.models import Reservation
 
     from .models import ReservationContact
 
+    statuses = ACTIVE + (("rejected", "cancelled") if developer else ())
     rs = list(
-        Reservation.objects.filter(date=d, status__in=ACTIVE).prefetch_related("items").order_by("time_slot", "created_at")
+        Reservation.objects.filter(date=d, status__in=statuses).prefetch_related("items").order_by("time_slot", "created_at")
     )
     contacts = {c.reservation_id: c for c in ReservationContact.objects.filter(reservation__in=rs)}
+    rs = [r for r in rs if r.status in ACTIVE or r.pk in contacts]
     if hide_tests:
         hidden = _test_ids(d, d)
         rs = [r for r in rs if r.pk not in hidden]
-    cards = [_reservation_card(r, contacts.get(r.pk)) for r in rs]
+    cards = []
+    for r in rs:
+        card = _reservation_card(r, contacts.get(r.pk))
+        card["status"] = r.status
+        card["status_label"] = r.get_status_display()
+        card["fixable"] = developer and bool(contacts.get(r.pk) and contacts[r.pk].email) and r.date >= timezone.localdate()
+        cards.append(card)
     totals: dict[str, int] = {}
     for card in cards:
+        if card["status"] not in ACTIVE:
+            continue
         for item in card["items"]:
             totals[item["name"]] = totals.get(item["name"], 0) + item["qty"]
     return {
@@ -514,7 +530,7 @@ def day_detail(d: date, hide_tests: bool = True) -> dict:
         "label": _label(d),
         "reservations": cards,
         "totals": [{"name": k, "qty": v} for k, v in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))],
-        "seat_guests": sum(c["guests"] or 0 for c in cards if c["type"] == "seat"),
+        "seat_guests": sum(c["guests"] or 0 for c in cards if c["type"] == "seat" and c["status"] in ACTIVE),
     }
 
 
@@ -531,7 +547,7 @@ def api_detail(request):
         return _deny("日付が正しくありません。", 400)
     if not (today - timedelta(days=62) <= d <= today + timedelta(days=400)):
         return _deny("この日は表示できません。", 400)
-    return JsonResponse({"ok": True, **day_detail(d, _hide_tests(user))})
+    return JsonResponse({"ok": True, **day_detail(d, _hide_tests(user), _is_dev(user))})
 
 
 @never_cache
@@ -646,7 +662,7 @@ def api_reservation(request):
             contact = ReservationContact(reservation=r, held_at=timezone.now())
         contact.memo = memo
         contact.save()
-        return JsonResponse({"ok": True, **day_detail(r.date, _hide_tests(user))})
+        return JsonResponse({"ok": True, **day_detail(r.date, _hide_tests(user), _is_dev(user))})
 
     store = StoreSettings.get_solo()
     raw = data.get("items")
@@ -707,7 +723,7 @@ def api_reservation(request):
                 )
     safe_sync_reservation(r, store)
     logger.info("Owner edited reservation %s", r.booking_code)
-    return JsonResponse({"ok": True, **day_detail(r.date, _hide_tests(user))})
+    return JsonResponse({"ok": True, **day_detail(r.date, _hide_tests(user), _is_dev(user))})
 
 
 def _parse_slot(value, store, r, generate_time_slots) -> time | None:
@@ -718,3 +734,203 @@ def _parse_slot(value, store, r, generate_time_slots) -> time | None:
         return None
     # いまの時間のままなら、営業時間が変わって予約枠から外れていても良しとする
     return t if t == r.time_slot or t in generate_time_slots(store, r.date) else None
+
+
+# ---- お問い合わせの履歴（開発者だけ。店主の対応が正しいかを確かめる） ----------------------
+
+@never_cache
+@require_GET
+def api_inquiries(request):
+    from sakapansite.models import StoreSettings
+
+    from . import mail
+    from .models import Inquiry
+
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    if user.role != LineUser.ROLE_DEVELOPER:
+        return _deny("この画面は開発者だけが使えます。", 403)
+    store = StoreSettings.get_solo()
+    items = []
+    for q in Inquiry.objects.select_related("handled_by").order_by("-created_at")[:100]:
+        item = {
+            "id": q.pk,
+            "received": timezone.localtime(q.created_at).strftime("%Y-%m-%d %H:%M"),
+            "test": q.is_test,
+            "status": q.status or "open",
+            "name": q.name,
+            "email": q.email,
+            "phone": q.phone,
+            "message": q.message,
+            "handled": timezone.localtime(q.handled_at).strftime("%Y-%m-%d %H:%M") if q.handled_at else "",
+            "handled_by": q.handled_by.get_role_display() if q.handled_by else "",
+            "reply": q.reply,
+            "mail": None,
+        }
+        if q.status == Inquiry.STATUS_REPLIED:
+            subject, body = mail.inquiry_reply_mail(q.name, q.message, q.reply, store)
+            item["mail"] = {"subject": subject, "body": body}
+        items.append(item)
+    return JsonResponse({"ok": True, "inquiries": items, "keep_days": 30})
+
+
+# ---- 開発者による立て直し（店主の操作ミスを直す） -----------------------------------------
+# 予約: お客様にメールだけ送る／確定にする／お断りにする／キャンセルにする／確認待ちに戻す（店主にもう一度聞く）
+# お問い合わせ: 返信を送る（返信済み・返事なしで終えたものにも）／未対応に戻す（店主にもう一度聞く）
+# どれも send=false でメールの下書き（件名・本文）を返し、send=true で実行する。
+
+FIX_RESERVATION = {
+    "message": None,  # 状態は変えない
+    "confirm": "confirmed",
+    "decline": "rejected",
+    "cancel": "cancelled",
+    "pending": "received",
+}
+
+
+def _dev_body(request):
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return None, None, error
+    if not _is_dev(user):
+        return None, None, _deny("この操作は開発者だけができます。", 403)
+    if len(request.body) > 8000:
+        return None, None, _deny("送信内容が大きすぎます。", 413)
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+        data["id"] = int(data.get("id"))
+    except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        return None, None, _deny("内容が正しくありません。", 400)
+    return user, data, None
+
+
+def _fix_text(data) -> str:
+    from sakapansite.sanitize import clean_text
+
+    return clean_text(data.get("text"), 2000)[:2000].strip()
+
+
+def _reservation_fix_mail(r, contact, action: str, text: str):
+    from sakapansite.models import StoreSettings
+
+    from . import mail
+    from .customer_reply import reply_url
+
+    store = StoreSettings.get_solo()
+    if action == "message":
+        return mail.message_mail(r, contact.name, contact.note, store, text, reply_url(contact))
+    if action == "confirm":
+        return mail.confirmed_mail(r, contact.name, contact.note, store, text, reply_url(contact))
+    if action == "decline":
+        return mail.declined_mail(r, contact.name, contact.note, store, text)
+    if action == "cancel":
+        return mail.cancelled_mail(r, contact.name, contact.note, store, text)
+    return None
+
+
+@csrf_exempt  # Cookie ではなく署名付きの鍵（ヘッダー）で本人確認するため
+@never_cache
+@require_POST
+def api_fix_reservation(request):
+    from django.db import transaction
+
+    from calendarapp.google_calendar import safe_sync_reservation
+    from calendarapp.models import Reservation
+
+    from . import mail
+    from .flow import ANSWER_LABELS, _tell_answered, _when
+    from .models import Conversation, ReservationContact
+    from .notify import is_test_name
+
+    user, data, error = _dev_body(request)
+    if error:
+        return error
+    action = data.get("action")
+    if action not in FIX_RESERVATION:
+        return _deny("操作が正しくありません。", 400)
+    send_mail = action != "pending" and bool(data.get("mail", True))
+    text = _fix_text(data)
+    if action == "message" and not text:
+        return _deny("お客様に伝える文を書いてください。", 400)
+    r = Reservation.objects.filter(pk=data["id"]).first()
+    contact = ReservationContact.objects.filter(reservation=r).first() if r else None
+    if r is None or contact is None or not contact.email:
+        return _deny("この予約は、お客様の連絡先が残っていないため直せません。", 404)
+    if r.date < timezone.localdate():
+        return _deny("過ぎた日の予約は直せません。", 400)
+    built = _reservation_fix_mail(r, contact, action, text) if send_mail else None
+    if not data.get("send"):
+        return JsonResponse({"ok": True, "preview": {"subject": built[0], "body": built[1]} if built else None})
+    if built and not mail.mail_enabled():
+        return _deny("メールの準備ができていません。", 503)
+    if built and not mail.send(contact.email, *built):
+        return _deny("メールを送れませんでした。少し時間をおいて、もう一度お試しください。", 502)
+    new_status = FIX_RESERVATION[action]
+    with transaction.atomic():
+        r = Reservation.objects.select_for_update().get(pk=r.pk)
+        if new_status and r.status != new_status:
+            r.status = new_status
+            r.save(update_fields=["status"])
+        reset = {"customer_request": "", "customer_waiting_at": None}
+        if action == "pending":
+            # 店主の「お返事が必要な予約」の順番待ちに戻す
+            reset.update(held_at=None, stale_alerted_at=None)
+            Conversation.objects.filter(kind=Conversation.KIND_RESERVATION, target_id=r.pk).delete()
+        elif text:
+            reset["question"] = text
+        ReservationContact.objects.filter(pk=contact.pk).update(**reset)
+    if new_status:
+        safe_sync_reservation(r)
+    label = {"pending": "確認待ちに戻しました（店主にもう一度聞きます）", "message": "お客様にメールを送りました"}.get(
+        action, ANSWER_LABELS.get({"confirm": "accept"}.get(action, action), action)
+    )
+    what = f"{r.guests}名の予約" if r.reservation_type == "seat" else "持ち帰りの予約"
+    _tell_answered(
+        user,
+        f"{_when(r)} {what}を開発者が直しました：{label}",
+        [f"予約番号: {r.booking_code}", "お客様へのメール: " + ("送った" if built else "送っていない"), "※ お名前・内容は載せていません"],
+        test=is_test_name(contact.name),
+        event="reservation",
+    )
+    logger.info("Developer fixed reservation %s: %s", r.booking_code, action)
+    done = "お客様にメールを送りました。" if built else "メールは送っていません。"
+    return JsonResponse({"ok": True, "message": f"{label}。{done}", **day_detail(r.date, False, True)})
+
+
+@csrf_exempt  # Cookie ではなく署名付きの鍵（ヘッダー）で本人確認するため
+@never_cache
+@require_POST
+def api_fix_inquiry(request):
+    from sakapansite.models import StoreSettings
+
+    from . import mail
+    from .flow import _tell_answered
+    from .models import Conversation, Inquiry
+
+    user, data, error = _dev_body(request)
+    if error:
+        return error
+    q = Inquiry.objects.filter(pk=data["id"]).first()
+    if q is None:
+        return _deny("このお問い合わせは見つかりません（30日たって削除されたかもしれません）。", 404)
+    at = timezone.localtime(q.created_at)
+    if data.get("action") == "reopen":
+        Inquiry.objects.filter(pk=q.pk).update(status=Inquiry.STATUS_OPEN, handled_at=None, handled_by=None, stale_alerted_at=None)
+        Conversation.objects.filter(kind=Conversation.KIND_INQUIRY, target_id=q.pk).delete()
+        _tell_answered(user, f"{at.month}/{at.day} {at:%H:%M} のお問い合わせを未対応に戻しました", ["※ お名前・内容は載せていません"], test=q.is_test, event="contact")
+        return JsonResponse({"ok": True, "message": "未対応に戻しました。店主が次に LINE で返事をするときに出てきます。"})
+    text = _fix_text(data)
+    if not text:
+        return _deny("返事の文を書いてください。", 400)
+    built = mail.inquiry_reply_mail(q.name, q.message, text, StoreSettings.get_solo())
+    if not data.get("send"):
+        return JsonResponse({"ok": True, "preview": {"subject": built[0], "body": built[1]}})
+    if not mail.mail_enabled():
+        return _deny("メールの準備ができていません。", 503)
+    if not mail.send(q.email, *built):
+        return _deny("メールを送れませんでした。少し時間をおいて、もう一度お試しください。", 502)
+    Inquiry.objects.filter(pk=q.pk).update(status=Inquiry.STATUS_REPLIED, handled_at=timezone.now(), handled_by=user, reply=text)
+    Conversation.objects.filter(kind=Conversation.KIND_INQUIRY, target_id=q.pk).delete()
+    _tell_answered(user, f"{at.month}/{at.day} {at:%H:%M} のお問い合わせに返信しました", ["※ お名前・内容は載せていません"], test=q.is_test, event="contact")
+    return JsonResponse({"ok": True, "message": "お客様に返事のメールを送りました。"})

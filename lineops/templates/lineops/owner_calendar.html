@@ -6,12 +6,13 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <title>さかぱん cafe 管理</title>
-  <link rel="stylesheet" href="{% static 'lineops/owner_calendar.css' %}?v=20261209e">
+  <link rel="stylesheet" href="{% static 'lineops/owner_calendar.css' %}?v=20261221b">
 </head>
 <body>
   <nav class="oc-tabs" id="ocTabs">
     <button type="button" class="oc-tab" data-view="calendar" aria-pressed="true">カレンダー</button>
     <button type="button" class="oc-tab" data-view="list" aria-pressed="false">予約一覧</button>
+    <button type="button" class="oc-tab" data-view="inquiries" aria-pressed="false" id="ocInqTab" hidden>問い合わせ</button>
   </nav>
 
   <main>
@@ -42,6 +43,13 @@
     <section id="viewList" hidden>
       <h2 class="oc-h2" id="ocListTitle">予約一覧</h2>
       <div id="ocList"></div>
+    </section>
+
+    <!-- お問い合わせの履歴（開発者だけ） -->
+    <section id="viewInquiries" hidden>
+      <h2 class="oc-h2">お問い合わせの履歴</h2>
+      <p class="oc-help">開発者だけに見えます。受信から30日で自動で消えます。店主の対応（返信した文・メール）を確かめられます。</p>
+      <div id="ocInqList"></div>
     </section>
 
     <!-- その日の詳細 -->
@@ -80,6 +88,6 @@
 
   <div id="ocConfig" data-liff-id="{{ liff_id }}" hidden></div>
   {% if liff_id %}<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>{% endif %}
-  <script src="{% static 'lineops/owner_calendar.js' %}?v=20261209e"></script>
+  <script src="{% static 'lineops/owner_calendar.js' %}?v=20261221b"></script>
 </body>
 </html>

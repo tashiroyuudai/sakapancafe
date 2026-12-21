@@ -146,3 +146,24 @@ main { max-width: 600px; margin: 0 auto; padding: 0 12px 40px; }
 .oc-add { display: flex; gap: 8px; margin-top: 10px; }
 .oc-add .oc-select { flex: 1; min-width: 0; }
 .oc-add .oc-small { flex: none; }
+
+/* お問い合わせの履歴（開発者だけ） */
+.oc-inq { border-left-color: var(--regular); }
+.oc-inq.open { border-left-color: var(--closed); }
+.oc-inq.replied { border-left-color: var(--hours); }
+.oc-inq .oc-inq-time { font-weight: 700; }
+.oc-inq.replied .oc-inq-st { color: var(--hours); border-color: var(--hours); }
+.oc-inq.dismissed .oc-inq-st { color: var(--muted); border-color: var(--muted); }
+.oc-inq-field { margin-top: 4px; word-break: break-all; }
+.oc-inq-field b { display: inline-block; min-width: 4.5em; color: var(--muted); font-size: 0.9rem; }
+.oc-inq-mail { margin-top: 8px; background: #f3f9fb; border-radius: 10px; padding: 8px 10px; }
+.oc-inq-mail summary { font-weight: 700; color: var(--hours); cursor: pointer; }
+.oc-inq-subj { margin-top: 6px; font-weight: 700; }
+.oc-inq-mail pre { white-space: pre-wrap; word-break: break-all; font: inherit; font-size: 0.95rem; margin: 6px 0 0; }
+
+/* 開発者による立て直し */
+.oc-card.closed-resv { opacity: 0.75; border-left-color: var(--regular); }
+.oc-fix-btn { margin-top: 10px; width: 100%; border-color: var(--closed); color: var(--closed); }
+.oc-fix { border: 2px dashed var(--closed); }
+.oc-fix-check { display: block; margin-top: 8px; }
+.oc-fix-preview pre { white-space: pre-wrap; word-break: break-all; font: inherit; font-size: 0.95rem; background: #fff; border-radius: 8px; padding: 8px; }

@@ -55,6 +55,7 @@
     state.view = view;
     $("viewCalendar").hidden = view !== "calendar";
     $("viewList").hidden = view !== "list";
+    $("viewInquiries").hidden = view !== "inquiries";
     $("viewDay").hidden = view !== "day";
     Array.prototype.forEach.call(document.querySelectorAll(".oc-tab"), function (t) {
       t.setAttribute("aria-pressed", String(t.getAttribute("data-view") === view || (view === "day" && t.getAttribute("data-view") === state.back)));
@@ -69,6 +70,7 @@
     return api("GET", "/line/calendar/api/month" + (ym ? "?ym=" + ym : "")).then(function (data) {
       if (!data.ok) { $("ocTitle").textContent = ""; showMessage(data.error, true); return; }
       state.year = data.year; state.month = data.month; state.data = data;
+      $("ocInqTab").hidden = !data.developer;
       renderMonth();
     });
   }
@@ -126,6 +128,194 @@
         b.appendChild(el("div", "s", d.times.join("、")));
         b.addEventListener("click", function () { openDay(d.date, "list"); });
         box.appendChild(b);
+      });
+    });
+  }
+
+  // ---- 開発者による立て直し ----
+  var FIX_ACTIONS = [
+    ["message", "お客様にメールだけ送る（状態は変えない）"],
+    ["confirm", "確定にする"],
+    ["decline", "お断りにする"],
+    ["cancel", "キャンセルにする"],
+    ["pending", "確認待ちに戻す（店主にもう一度聞く）"]
+  ];
+
+  // 下書き → 確認 → 送信 の共通部品。build(send) が送る中身を返す
+  function fixPanel(panel, url, build, onDone, needsText) {
+    var area = el("div", "oc-fix-preview");
+    var go = el("button", "oc-btn hours", "下書きを見る");
+    go.type = "button";
+    var run = el("button", "oc-btn closed", "この内容で実行する");
+    run.type = "button";
+    run.hidden = true;
+    panel.appendChild(go);
+    panel.appendChild(area);
+    panel.appendChild(run);
+    go.addEventListener("click", function () {
+      var body = build(false);
+      if (!body) { return; }
+      busy(true);
+      api("POST", url, body).then(function (res) {
+        busy(false);
+        area.textContent = "";
+        if (!res.ok) { showMessage(res.error, true); return; }
+        if (res.preview) {
+          area.appendChild(el("div", "oc-inq-subj", "件名：" + res.preview.subject));
+          area.appendChild(el("pre", null, res.preview.body));
+        } else {
+          area.appendChild(el("p", "oc-help", "お客様へのメールは送りません。"));
+        }
+        run.hidden = false;
+      });
+    });
+    // 下書きを見たあとに中身を変えたら、もう一度下書きを見てから実行する
+    panel.addEventListener("input", function () { run.hidden = true; area.textContent = ""; });
+    panel.addEventListener("change", function () { run.hidden = true; area.textContent = ""; });
+    run.addEventListener("click", function () {
+      var body = build(true);
+      if (!body) { return; }
+      if (!window.confirm("本当に実行しますか？")) { return; }
+      busy(true, "実行しています…");
+      api("POST", url, body).then(function (res) {
+        busy(false);
+        if (!res.ok) { showMessage(res.error, true); return; }
+        onDone(res);
+        showMessage(res.message, false);
+      });
+    });
+  }
+
+  function addFixButton(card, r) {
+    var btn = el("button", "oc-small oc-fix-btn", "直す（開発者）");
+    btn.type = "button";
+    card.appendChild(btn);
+    var panel = el("div", "oc-panel oc-fix");
+    panel.hidden = true;
+    card.appendChild(panel);
+    btn.addEventListener("click", function () {
+      panel.textContent = "";
+      panel.hidden = false;
+      panel.appendChild(el("h4", null, "どうしますか"));
+      var sel = el("select", "oc-select");
+      FIX_ACTIONS.forEach(function (a) {
+        var o = el("option", null, a[1]);
+        o.value = a[0];
+        sel.appendChild(o);
+      });
+      panel.appendChild(sel);
+      var mailRow = el("label", "oc-fix-check");
+      var mailBox = el("input");
+      mailBox.type = "checkbox";
+      mailBox.checked = true;
+      mailRow.appendChild(mailBox);
+      mailRow.appendChild(document.createTextNode(" お客様にメールを送る"));
+      panel.appendChild(mailRow);
+      panel.appendChild(el("h4", null, "店からのひとこと（メールに入ります）"));
+      var ta = el("textarea", "oc-memo-input");
+      ta.rows = 4;
+      ta.maxLength = 2000;
+      panel.appendChild(ta);
+      function sync() {
+        mailRow.hidden = sel.value === "pending" || sel.value === "message";
+      }
+      sel.addEventListener("change", sync);
+      sync();
+      fixPanel(panel, "/line/calendar/api/fix/reservation", function (send) {
+        return { id: r.id, action: sel.value, mail: sel.value === "message" || mailBox.checked, text: ta.value, send: send };
+      }, function (res) { renderDay(res, state.day); });
+    });
+  }
+
+  function addInquiryFix(card, q) {
+    var row = el("div", "oc-card-actions");
+    var replyBtn = el("button", "oc-small", q.status === "replied" ? "もう一度返信する" : "返信を書く");
+    replyBtn.type = "button";
+    row.appendChild(replyBtn);
+    if (q.status !== "open") {
+      var reopen = el("button", "oc-small", "未対応に戻す");
+      reopen.type = "button";
+      reopen.addEventListener("click", function () {
+        if (!window.confirm("未対応に戻して、店主にもう一度返事をしてもらいますか？")) { return; }
+        busy(true);
+        api("POST", "/line/calendar/api/fix/inquiry", { id: q.id, action: "reopen" }).then(function (res) {
+          busy(false);
+          if (!res.ok) { showMessage(res.error, true); return; }
+          loadInquiries().then(function () { showMessage(res.message, false); });
+        });
+      });
+      row.appendChild(reopen);
+    }
+    card.appendChild(row);
+    var panel = el("div", "oc-panel oc-fix");
+    panel.hidden = true;
+    card.appendChild(panel);
+    replyBtn.addEventListener("click", function () {
+      panel.textContent = "";
+      panel.hidden = false;
+      panel.appendChild(el("h4", null, "返事の文"));
+      var ta = el("textarea", "oc-memo-input");
+      ta.rows = 5;
+      ta.maxLength = 2000;
+      ta.value = q.reply || "";
+      panel.appendChild(ta);
+      fixPanel(panel, "/line/calendar/api/fix/inquiry", function (send) {
+        if (!ta.value.trim()) { showMessage("返事の文を書いてください。", true); return null; }
+        return { id: q.id, text: ta.value, send: send };
+      }, function (res) {
+        loadInquiries().then(function () { showMessage(res.message, false); });
+      });
+    });
+  }
+
+  // ---- お問い合わせの履歴（開発者だけ） ----
+  var INQ_STATUS = { open: "未対応", replied: "返信済み", dismissed: "返事なしで終了" };
+
+  function field(box, label, text) {
+    if (!text) { return; }
+    var p = el("div", "oc-inq-field");
+    p.appendChild(el("b", null, label));
+    p.appendChild(document.createTextNode(text));
+    box.appendChild(p);
+  }
+
+  function loadInquiries() {
+    busy(true);
+    return api("GET", "/line/calendar/api/inquiries").then(function (data) {
+      busy(false);
+      if (!data.ok) { showMessage(data.error, true); return; }
+      var box = $("ocInqList");
+      box.textContent = "";
+      if (!data.inquiries.length) {
+        box.appendChild(el("p", "oc-empty-msg", "この30日間のお問い合わせはありません。"));
+        return;
+      }
+      data.inquiries.forEach(function (q) {
+        var card = el("div", "oc-card oc-inq " + q.status);
+        var head = el("div", "head");
+        head.appendChild(el("span", "oc-inq-time", q.received));
+        head.appendChild(el("span", "pending oc-inq-st", INQ_STATUS[q.status] || q.status));
+        if (q.test) { head.appendChild(el("span", "kind", "テスト")); }
+        card.appendChild(head);
+        card.appendChild(el("div", "who", q.name ? q.name + " 様" : "（お名前なし）"));
+        field(card, "メール", q.email);
+        field(card, "電話", q.phone);
+        var msg = el("div", "note");
+        msg.appendChild(el("b", null, "お問い合わせ内容"));
+        msg.appendChild(document.createTextNode(q.message));
+        card.appendChild(msg);
+        if (q.handled) {
+          field(card, "店の対応", q.handled + "（" + q.handled_by + "）" + (q.status === "dismissed" ? "：返事をしないで終わりにした" : ""));
+        }
+        if (q.mail) {
+          var det = el("details", "oc-inq-mail");
+          det.appendChild(el("summary", null, "送ったメールを見る" + (q.reply ? "" : "（店からのひとことなし）")));
+          det.appendChild(el("div", "oc-inq-subj", "件名：" + q.mail.subject));
+          det.appendChild(el("pre", null, q.mail.body));
+          card.appendChild(det);
+        }
+        addInquiryFix(card, q);
+        box.appendChild(card);
       });
     });
   }
@@ -192,6 +382,10 @@
       head.appendChild(el("span", "time", r.time));
       head.appendChild(el("span", "kind", r.type_label));
       if (r.pending) { head.appendChild(el("span", "pending", "確認待ち")); }
+      if (r.status === "rejected" || r.status === "cancelled") {
+        card.className += " closed-resv";
+        head.appendChild(el("span", "pending", r.status_label + "（開発者だけに表示）"));
+      }
       card.appendChild(head);
       if (r.memo) {
         var memo = el("div", "memo");
@@ -226,7 +420,8 @@
         tel.href = "tel:" + r.phone.replace(/[^0-9+]/g, "");
         card.appendChild(tel);
       }
-      if (r.editable) { addEditButtons(card, r); }
+      if (r.editable && (r.status === "received" || r.status === "confirmed")) { addEditButtons(card, r); }
+      if (r.fixable) { addFixButton(card, r); }
       box.appendChild(card);
     });
 
@@ -460,6 +655,7 @@
       var v = t.getAttribute("data-view");
       show(v);
       if (v === "list") { loadList(); }
+      if (v === "inquiries") { loadInquiries(); }
     });
   });
   $("ocShowHours").addEventListener("click", function () { $("ocHours").hidden = false; });

@@ -378,3 +378,28 @@ class HideTestReservationTests(TestCase):
         self.assertEqual(self.get("/line/calendar/api/upcoming", token=self.dev_token).json()["days"][0]["count"], 2)
         counts = {x["date"]: x["reservations"] for x in oc.month_days(self.day.year, self.day.month, events=[])}
         self.assertEqual(counts[self.day.isoformat()], 1)
+
+
+
+class InquiryHistoryTests(TestCase):
+    def setUp(self):
+        from lineops.models import Inquiry
+
+        cache.clear()
+        self.owner = LineUser.objects.create(user_id="Uowner", role=LineUser.ROLE_OWNER)
+        self.dev = LineUser.objects.create(user_id="Udev", role=LineUser.ROLE_DEVELOPER)
+        Inquiry.objects.create(name="山田", email="y@example.com", message="駐車場は？", status="replied",
+                               handled_at=timezone.now(), handled_by=self.owner, reply="建物の駐車場をどうぞ。")
+        Inquiry.objects.create(name="鈴木", email="s@example.com", message="営業中？")
+
+    def get(self, user):
+        token = signing.dumps({"u": user.pk}, salt=oc.SALT, compress=True)
+        return self.client.get("/line/calendar/api/inquiries", HTTP_X_OWNER_TOKEN=token)
+
+    def test_developer_only(self):
+        self.assertEqual(self.get(self.owner).status_code, 403)
+        data = self.get(self.dev).json()
+        self.assertEqual([q["status"] for q in data["inquiries"]], ["open", "replied"])
+        replied = data["inquiries"][1]
+        self.assertEqual((replied["name"], replied["message"], replied["handled_by"]), ("山田", "駐車場は？", "店主"))
+        self.assertIn("建物の駐車場をどうぞ。", replied["mail"]["body"])

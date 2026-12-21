@@ -330,7 +330,7 @@ def _reservation_mail(conv: Conversation):
 
 def _on_inquiry(user: LineUser, iid: str, action: str, token: str) -> None:
     try:
-        inquiry = Inquiry.objects.filter(pk=int(iid)).first()
+        inquiry = Inquiry.objects.filter(pk=int(iid), status=Inquiry.STATUS_OPEN).first()
     except (TypeError, ValueError):
         inquiry = None
     if inquiry is None or action not in ("reply", "dismiss"):
@@ -342,7 +342,10 @@ def _on_inquiry(user: LineUser, iid: str, action: str, token: str) -> None:
             user, f"{at.month}/{at.day} {at:%H:%M} のお問い合わせを、返事なしで終わりにしました",
             ["※ お名前・内容は載せていません"], test=inquiry.is_test, event="contact",
         )
-        inquiry.delete()
+        # 開発者が対応を確かめられるよう、受信から30日までは残す（tasks.purge が消す）
+        Inquiry.objects.filter(pk=inquiry.pk).update(
+            status=Inquiry.STATUS_DISMISSED, handled_at=timezone.now(), handled_by=user, reply=""
+        )
         Conversation.objects.filter(user=user, kind=Conversation.KIND_INQUIRY, target_id=inquiry.pk).delete()
         _reply_with_next(user, token, "返事をしないで、終わりにしました。")
         return
@@ -518,8 +521,7 @@ def _send_reservation(conv: Conversation, token: str) -> str | None:
         ReservationContact.objects.filter(pk=contact.pk).update(held_at=None, question=conv.addendum, **answered)
         conv.delete()
     safe_sync_reservation(r)
-    if decision in ("decline", "cancel") and mail_ready:  # 連絡が済んだら、連絡先はすぐ消す
-        ReservationContact.objects.filter(reservation=r).delete()
+    # お断り・キャンセルの連絡先は、店主の操作ミスを開発者が直せるよう、その日の夜（0:10 の削除）まで残す
     result = {"accept": "予約を受けました（確定）。", "decline": "予約をお断りしました。", "cancel": "予約をキャンセルしました。"}[decision]
     if not mail_ready:
         _dev_alert("メール未設定のため、お客様への連絡が必要です（要対応）", f"予約番号: {r.booking_code}\n結果: {result}")
@@ -529,7 +531,7 @@ def _send_reservation(conv: Conversation, token: str) -> str | None:
 
 def _send_inquiry(conv: Conversation, token: str) -> str | None:
     with transaction.atomic():
-        inquiry = Inquiry.objects.select_for_update().filter(pk=conv.target_id).first()
+        inquiry = Inquiry.objects.select_for_update().filter(pk=conv.target_id, status=Inquiry.STATUS_OPEN).first()
         if inquiry is None:
             conv.delete()
             line_api.reply(token, ["このお問い合わせは、もう済んでいるか削除されています。メールは送っていません。"])
@@ -542,7 +544,9 @@ def _send_inquiry(conv: Conversation, token: str) -> str | None:
             line_api.reply(token, ["メールを送れませんでした。少し時間をおいて、もう一度「はい」を押してください。"])
             _dev_alert("お問い合わせへの返事メールの送信に失敗しました（要確認）", "店主には再送をお願いしています。")
             return None
-        inquiry.delete()
+        Inquiry.objects.filter(pk=inquiry.pk).update(
+            status=Inquiry.STATUS_REPLIED, handled_at=timezone.now(), handled_by=conv.user, reply=conv.addendum
+        )
         conv.delete()
     return "お客様に返事のメールを送りました。"
 
@@ -570,7 +574,7 @@ def next_item(user: LineUser) -> list[dict] | None:
     for c in contacts:
         if show_tests or not is_test_name(c.name):
             return reservation_messages(c.reservation, c, "続けて、まだお返事していない予約です。")
-    inquiries = Inquiry.objects.order_by("created_at")
+    inquiries = Inquiry.objects.filter(status=Inquiry.STATUS_OPEN).order_by("created_at")
     if not show_tests:
         inquiries = inquiries.filter(is_test=False)
     q = inquiries.first()

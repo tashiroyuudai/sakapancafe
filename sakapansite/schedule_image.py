@@ -257,10 +257,11 @@ def next_month(today: date) -> tuple[int, int]:
     return (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
 
 
-def send_month_image(year: int, month: int, changed: bool = False) -> bool:
+def send_month_image(year: int, month: int, changed: bool = False, requested_by=None) -> bool:
     """その月の画像を作って管理者 Discord と店主の LINE に送る。どちらにも送れなければ False。
 
     changed: 発行済みの月にお休み・営業時間の変更があって、作り直したとき。
+    requested_by: 管理画面の「発行する」を押した人（LINE はその人にだけ送る）。戻り値は LINE に届いたか。
     """
     from sakapansite.models import StoreSettings
     from sakapansite.notifications import send_discord_file
@@ -273,6 +274,11 @@ def send_month_image(year: int, month: int, changed: bool = False) -> bool:
         if changed
         else f"【{store.store_name}】{year}年{month}月の営業日カレンダーです。保存してInstagramに投稿してください。"
     )
+    if requested_by is not None:
+        head = (
+            f"【{store.store_name}】{requested_by.get_role_display()}が管理画面から{year}年{month}月の営業日カレンダーを発行しました。"
+            "保存してInstagramに投稿してください。"
+        )
     message = (
         head + "\n"
         "※ 直したいときは、Googleカレンダー「さかぱん営業日」を直してから、管理画面の"
@@ -291,14 +297,14 @@ def send_month_image(year: int, month: int, changed: bool = False) -> bool:
     try:
         from lineops.notify import push_image
 
-        line_sent = push_image(line_text, png)
+        line_sent = push_image(line_text, png, to=requested_by)
     except Exception as exc:
         import logging
 
         logging.getLogger(__name__).error("LINE calendar image failed: %s", type(exc).__name__)
     if sent or line_sent:
         _remember_issued(year, month, fingerprint)
-    return sent
+    return line_sent if requested_by is not None else sent
 
 
 # ---- 発行済みの月に変更があったら作り直す（朝・夜の取り込みのあとに呼ぶ） ----------------

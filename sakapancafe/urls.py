@@ -49,6 +49,7 @@ urlpatterns = [
     path("line/calendar/api/slots", owner_calendar.api_slots),
     path("line/calendar/api/reservation", owner_calendar.api_reservation),
     path("line/calendar/api/inquiries", owner_calendar.api_inquiries),
+    path("line/calendar/api/issue-image", owner_calendar.api_issue_image),
     path("line/calendar/api/fix/reservation", owner_calendar.api_fix_reservation),
     path("line/calendar/api/fix/inquiry", owner_calendar.api_fix_inquiry),
     path("api/s", stats.collect),

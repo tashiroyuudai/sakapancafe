@@ -455,9 +455,16 @@ def _reflect() -> bool:
 
 def _tell_developer(user: LineUser, d: date, what: str, count: int) -> None:
     from sakapansite.models import StoreSettings
-    from sakapansite.notifications import send_discord
+    from sakapansite.notifications import queue_notice, send_discord
 
     body = f"{_label(d)} → {what}"
+    if not count:
+        # 続けて何日も変えると通知が埋もれるので、30分後に1通にまとめて送る
+        try:
+            queue_notice("owner", f"{body}（{user.get_role_display()}）")
+        except Exception as exc:
+            logger.error("queue notice failed: %s", type(exc).__name__)
+        return
     if count:
         body += f"\nこの日の予約 {count} 件に影響があります（お客様へのご連絡が必要）。"
     try:
@@ -934,3 +941,41 @@ def api_fix_inquiry(request):
     Conversation.objects.filter(kind=Conversation.KIND_INQUIRY, target_id=q.pk).delete()
     _tell_answered(user, f"{at.month}/{at.day} {at:%H:%M} のお問い合わせに返信しました", ["※ お名前・内容は載せていません"], test=q.is_test, event="contact")
     return JsonResponse({"ok": True, "message": "お客様に返事のメールを送りました。"})
+
+
+# ---- 営業日カレンダー画像の発行（管理画面のボタンから） ------------------------------------
+
+@csrf_exempt  # Cookie ではなく署名付きの鍵（ヘッダー）で本人確認するため
+@never_cache
+@require_POST
+def api_issue_image(request):
+    """表示中の月の営業日カレンダー画像を作って、押した人の LINE に送る（Discord にも控え）。"""
+    from django.core.cache import cache
+
+    from sakapansite.schedule_image import send_month_image
+
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    try:
+        data = json.loads(request.body.decode("utf-8") or "{}")
+        year, month = int(data.get("year")), int(data.get("month"))
+        target = date(year, month, 1)
+    except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        return _deny("月の指定が正しくありません。", 400)
+    today = timezone.localdate()
+    limit = date(today.year + (today.month + MONTHS_AHEAD - 1) // 12, (today.month + MONTHS_AHEAD - 1) % 12 + 1, 1)
+    if not (today.replace(day=1) <= target <= limit):
+        return _deny("この月のカレンダーは発行できません。", 400)
+    # 2回押してしまっても、1分の間は1回だけ
+    if not cache.add(f"issue-image:{user.pk}:{year}-{month}", 1, timeout=60):
+        return _deny("いま送っています。LINE に届くまで少しお待ちください。", 429)
+    try:
+        sent = send_month_image(year, month, requested_by=user)
+    except Exception as exc:
+        logger.error("issue image failed: %s", type(exc).__name__)
+        sent = False
+    if not sent:
+        cache.delete(f"issue-image:{user.pk}:{year}-{month}")
+        return _deny("画像を送れませんでした。少し時間をおいて、もう一度お試しください。", 502)
+    return JsonResponse({"ok": True, "message": f"{year}年{month}月のカレンダーを LINE に送りました。トーク画面をご確認ください。"})

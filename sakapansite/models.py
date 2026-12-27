@@ -396,3 +396,16 @@ class PageStat(models.Model):
 
     def __str__(self):
         return f"{self.date} {self.key} {self.count}"
+
+
+class PendingNotice(models.Model):
+    """少し待ってから1通にまとめて Discord へ送る知らせ（営業日の連続した変更など）。個人情報は入れない。"""
+
+    group = models.CharField("まとまり", max_length=20)
+    line = models.TextField("内容")
+    created_at = models.DateTimeField("登録日時", auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = "まとめて送る知らせ"
+        verbose_name_plural = "まとめて送る知らせ"

@@ -70,6 +70,7 @@
     return api("GET", "/line/calendar/api/month" + (ym ? "?ym=" + ym : "")).then(function (data) {
       if (!data.ok) { $("ocTitle").textContent = ""; showMessage(data.error, true); return; }
       state.year = data.year; state.month = data.month; state.data = data;
+      $("ocIssue").textContent = data.month + "月のカレンダーを発行する";
       $("ocInqTab").hidden = !data.developer;
       renderMonth();
     });
@@ -656,6 +657,16 @@
       show(v);
       if (v === "list") { loadList(); }
       if (v === "inquiries") { loadInquiries(); }
+    });
+  });
+  $("ocIssue").addEventListener("click", function () {
+    if (!state.year) { return; }
+    var label = state.year + "年" + state.month + "月";
+    if (!window.confirm(label + "の営業日カレンダーを作って、LINE に送りますか？")) { return; }
+    busy(true, "カレンダーを作っています…");
+    api("POST", "/line/calendar/api/issue-image", { year: state.year, month: state.month }).then(function (res) {
+      busy(false);
+      showMessage(res.ok ? res.message : res.error, !res.ok);
     });
   });
   $("ocShowHours").addEventListener("click", function () { $("ocHours").hidden = false; });

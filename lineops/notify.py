@@ -92,11 +92,17 @@ def tell_discord_sent(what: str, details: list[str], *, test_only: bool = False,
         logger.error("Discord copy failed: %s", type(exc).__name__)
 
 
-def push(messages: list[dict], *, test_only: bool = False) -> bool:
-    """宛先全員に送る。店主（test_only か店主未登録なら開発者）に届けば True。"""
+def push(messages: list[dict], *, test_only: bool = False, to: LineUser | None = None) -> bool:
+    """宛先全員に送る。店主（test_only か店主未登録なら開発者）に届けば True。
+
+    to: その人だけに送る（管理画面のボタンを押した本人など）。届けば True。
+    """
     if not line_api.enabled():
         return False
-    users = recipients(test_only=test_only)
+    if to is not None:
+        users = [u for u in [to] if u.is_active and u.blocked_at is None]
+    else:
+        users = recipients(test_only=test_only)
     if not users:
         return False
     try:
@@ -118,7 +124,7 @@ def push(messages: list[dict], *, test_only: bool = False) -> bool:
         try:
             r = requests.post(f"{line_api.API}/message/push", headers=h, json=body, timeout=15)
             if r.status_code == 200:
-                delivered = delivered or _counts_as_delivered(user, test_only=test_only, has_owner=has_owner)
+                delivered = delivered or to is not None or _counts_as_delivered(user, test_only=test_only, has_owner=has_owner)
             else:
                 logger.error("LINE push failed: %s", r.status_code)
         except requests.RequestException as exc:
@@ -159,13 +165,14 @@ def cleanup_images(days: int = 14) -> None:
             p.unlink(missing_ok=True)
 
 
-def push_image(text: str, png: bytes) -> bool:
+def push_image(text: str, png: bytes, to: LineUser | None = None) -> bool:
     original, preview = publish_image(png)
     return push(
         [
             {"type": "text", "text": text[:5000]},
             {"type": "image", "originalContentUrl": original, "previewImageUrl": preview},
-        ]
+        ],
+        to=to,
     )
 
 

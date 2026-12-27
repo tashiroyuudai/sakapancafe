@@ -9,6 +9,7 @@
 - 毎分: 店主が未対応の予約・お問い合わせの見張り（期限を過ぎたら開発者の Discord へ）
 - 毎日 0:10: 期限が来たお客様情報の削除（予約日の翌日・お問い合わせは30日）と、古い閲覧の集計の削除
 - 毎週月曜 8:30: 先週のサイトの見られ方（閲覧の集計）を Discord へ
+- 毎分: 営業日の変更の知らせ（店主の変更・Googleマップへの反映）を、最初の1件から30分たったら1通にまとめて Discord へ
 起動直後にも1回取り込む。時刻は settings.TIME_ZONE（日本時間）。
 """
 import calendar as pycal
@@ -67,6 +68,7 @@ class Command(BaseCommand):
                 self.morning_list(now)
                 self.owner_tasks(now)
                 self.weekly_stats(now)
+                self.flush_notices()
             pytime.sleep(20)
 
     def morning_list(self, now):
@@ -118,6 +120,18 @@ class Command(BaseCommand):
         except Exception as exc:
             logger.error("purge failed: %s", type(exc).__name__)
             self.stderr.write(f"purge failed: {type(exc).__name__}")
+
+    def flush_notices(self):
+        """ためておいた営業日の変更の知らせを、最初の1件から30分たったら1通にまとめて Discord へ。"""
+        try:
+            from sakapansite.notifications import flush_notices
+
+            sent = flush_notices()
+            if sent:
+                self.stdout.write(f"digest sent: {sent}")
+        except Exception as exc:
+            logger.error("digest flush failed: %s", type(exc).__name__)
+            self.stderr.write(f"digest flush failed: {type(exc).__name__}")
 
     def weekly_stats(self, now):
         """毎週月曜 8:30 以降に1回だけ、先週のまとめを Discord へ。"""

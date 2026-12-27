@@ -403,3 +403,33 @@ class InquiryHistoryTests(TestCase):
         replied = data["inquiries"][1]
         self.assertEqual((replied["name"], replied["message"], replied["handled_by"]), ("山田", "駐車場は？", "店主"))
         self.assertIn("建物の駐車場をどうぞ。", replied["mail"]["body"])
+
+
+class IssueImageTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.owner = LineUser.objects.create(user_id="Uowner", role=LineUser.ROLE_OWNER)
+        self.token = signing.dumps({"u": self.owner.pk}, salt=oc.SALT, compress=True)
+
+    def post(self, body):
+        return self.client.post("/line/calendar/api/issue-image", data=json.dumps(body), content_type="application/json",
+                                HTTP_X_OWNER_TOKEN=self.token)
+
+    def test_sends_to_pressing_user_once(self):
+        today = timezone.localdate()
+        with mock.patch("sakapansite.schedule_image.send_month_image", return_value=True) as sent:
+            res = self.post({"year": today.year, "month": today.month})
+            self.assertTrue(res.json()["ok"], res.content)
+            self.assertEqual(sent.call_args.kwargs["requested_by"], self.owner)
+            self.assertEqual(self.post({"year": today.year, "month": today.month}).status_code, 429)  # 二度押し
+        self.assertEqual(self.post({"year": 2000, "month": 1}).status_code, 400)
+
+    def test_line_goes_only_to_requester(self):
+        from sakapansite import schedule_image as si
+
+        dev = LineUser.objects.create(user_id="Udev", role=LineUser.ROLE_DEVELOPER)
+        with mock.patch("sakapansite.notifications.send_discord_file", return_value=True), \
+                mock.patch("lineops.notify.push_image", return_value=True) as line, \
+                mock.patch("sakapansite.schedule_image._remember_issued"):
+            self.assertTrue(si.send_month_image(2027, 1, requested_by=dev))
+        self.assertEqual(line.call_args.kwargs["to"], dev)

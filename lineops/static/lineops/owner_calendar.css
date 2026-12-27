@@ -167,3 +167,5 @@ main { max-width: 600px; margin: 0 auto; padding: 0 12px 40px; }
 .oc-fix { border: 2px dashed var(--closed); }
 .oc-fix-check { display: block; margin-top: 8px; }
 .oc-fix-preview pre { white-space: pre-wrap; word-break: break-all; font: inherit; font-size: 0.95rem; background: #fff; border-radius: 8px; padding: 8px; }
+
+.oc-issue { margin-top: 16px; }

@@ -182,15 +182,14 @@ def sync_gbp_hours(*, dry_run: bool = False) -> HoursPlan:
 
 
 def _notify(store, plan: HoursPlan) -> None:
-    from sakapansite.notifications import send_discord
+    """反映した内容は、30分後に1通にまとめて Discord へ（続けて何日も変えたときに埋もれないように）。"""
+    from sakapansite.notifications import queue_notice
 
-    lines = ["Googleカレンダー「さかぱん営業日」の内容を、Googleマップの特別営業時間に反映しました。", ""]
-    if plan.added:
-        lines += ["【追加】"] + [f"・{describe(e)}" for e in plan.added]
-    if plan.removed:
-        lines += ["【削除】"] + [f"・{describe(e)}" for e in plan.removed]
     try:
-        send_discord(f"【{store.store_name}】Googleマップの営業時間を更新しました", "\n".join(lines), event="contact")
+        for e in plan.added:
+            queue_notice("gbp", f"追加：{describe(e)}")
+        for e in plan.removed:
+            queue_notice("gbp", f"削除：{describe(e)}")
     except Exception as exc:
         logger.error("Discord GBP notification failed: %s", type(exc).__name__)
 

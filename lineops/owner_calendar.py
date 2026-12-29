@@ -497,6 +497,7 @@ def _reservation_card(r, contact) -> dict:
         "note": contact.note if contact else "",
         "pending": r.status == "received",
         "code": r.booking_code,
+        "source": r.get_source_display() if r.source != "web" else "",
         "id": r.pk,
         "date": r.date.isoformat(),
         "memo": contact.memo if contact else "",
@@ -899,6 +900,7 @@ def api_fix_reservation(request):
         [f"予約番号: {r.booking_code}", "お客様へのメール: " + ("送った" if built else "送っていない"), "※ お名前・内容は載せていません"],
         test=is_test_name(contact.name),
         event="reservation",
+        verb="操作",
     )
     logger.info("Developer fixed reservation %s: %s", r.booking_code, action)
     done = "お客様にメールを送りました。" if built else "メールは送っていません。"
@@ -979,3 +981,137 @@ def api_issue_image(request):
         cache.delete(f"issue-image:{user.pk}:{year}-{month}")
         return _deny("画像を送れませんでした。少し時間をおいて、もう一度お試しください。", 502)
     return JsonResponse({"ok": True, "message": f"{year}年{month}月のカレンダーを LINE に送りました。トーク画面をご確認ください。"})
+
+
+# ---- 予約の追加（電話・店頭で受けた予約を、店主・開発者が登録する） -----------------------------
+# 店主が受けた予約なので最初から「確定」。席数・定休日などは確かめるが、超えていても店主が良いと言えば登録する。
+# お名前・電話番号・メモは、ホームページからの予約と同じく暗号化して保存し、予約日の翌日に消す。
+
+SOURCES = ("phone", "store", "other")
+
+
+def _add_warnings(store, d: date, rtype: str, t: time, guests: int) -> list[str]:
+    from calendarapp.services import get_seat_slot_stats, is_closed_date
+
+    warnings = []
+    closed, reason = is_closed_date(d, store)
+    if closed:
+        warnings.append(f"この日は{reason}です。")
+    if rtype == "seat":
+        stats = get_seat_slot_stats(d, store).get(t.strftime("%H:%M"), {"seats": 0, "groups": 0})
+        remaining = max(0, int(store.slot_max_seats) - stats["seats"])
+        if guests > remaining:
+            warnings.append(f"この時間のお席は、残り {remaining} 名分です（{guests} 名で登録しようとしています）。")
+        elif store.slot_max_groups and stats["groups"] >= store.slot_max_groups:
+            warnings.append("この時間は、受けられる組数をこえています。")
+    return warnings
+
+
+@csrf_exempt  # Cookie ではなく署名付きの鍵（ヘッダー）で本人確認するため
+@never_cache
+@require_POST
+def api_add_reservation(request):
+    from django.db import transaction
+
+    from calendarapp.google_calendar import safe_sync_reservation
+    from calendarapp.models import PickupItem, Reservation
+    from calendarapp.services import generate_time_slots
+    from sakapansite.models import Menu, StoreSettings
+    from sakapansite.sanitize import clean_line, clean_text
+
+    from .models import ReservationContact
+    from .notify import is_test_name
+
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    if len(request.body) > 8000:
+        return _deny("送信内容が大きすぎます。", 413)
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+        d = date.fromisoformat(str(data.get("date", ""))[:10])
+    except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        return _deny("内容が正しくありません。", 400)
+    today = timezone.localdate()
+    if not (today <= d <= today + timedelta(days=400)):
+        return _deny("今日より前の日や、先すぎる日には登録できません。", 400)
+    rtype = data.get("type")
+    source = data.get("source")
+    if rtype not in ("seat", "pickup") or source not in SOURCES:
+        return _deny("内容が正しくありません。", 400)
+    store = StoreSettings.get_solo()
+    try:
+        hh, mm = str(data.get("time") or "").split(":")
+        t = time(int(hh), int(mm))
+    except (ValueError, TypeError):
+        return _deny("時間を選んでください。", 400)
+    if t not in generate_time_slots(store, d):
+        return _deny("この日の予約の時間から選んでください。", 400)
+
+    merged: dict[int, int] = {}
+    raw = data.get("items") or []
+    if not isinstance(raw, list) or len(raw) > 50:
+        return _deny("商品の内容が正しくありません。", 400)
+    for item in raw:
+        try:
+            menu_id, qty = int(item.get("menu_id")), int(item.get("qty"))
+        except (TypeError, ValueError, AttributeError):
+            return _deny("商品の内容が正しくありません。", 400)
+        if not 0 <= qty <= MAX_QTY:
+            return _deny("数は0〜99で選んでください。", 400)
+        if qty:
+            merged[menu_id] = merged.get(menu_id, 0) + qty
+    menus = {m.id: m for m in Menu.objects.filter(id__in=merged, is_available=True, is_pickup_eligible=True)}
+    if set(merged) - set(menus):
+        return _deny("選べない商品が入っています。", 400)
+    if rtype == "pickup" and not merged:
+        return _deny("持ち帰りの予約は、商品を1つ以上にしてください。", 400)
+    if rtype == "seat":
+        try:
+            guests = int(data.get("guests"))
+        except (TypeError, ValueError):
+            return _deny("人数が正しくありません。", 400)
+        if not 1 <= guests <= max(1, store.seat_total):
+            return _deny(f"人数は1〜{store.seat_total}名で選んでください。", 400)
+        seating = data.get("seating") if data.get("seating") in ("any", "table", "counter") else "any"
+    else:
+        guests, seating = sum(merged.values()), "any"
+
+    name = clean_line(data.get("name"), 80)[:80].strip()
+    phone = clean_line(data.get("phone"), 20)[:20].strip()
+    memo = clean_text(data.get("memo"), MEMO_MAX)[:MEMO_MAX].strip()
+    if not name:
+        return _deny("お名前を入れてください（あとで見分けるため）。", 400)
+
+    warnings = _add_warnings(store, d, rtype, t, guests)
+    if warnings and not data.get("confirm"):
+        return JsonResponse({"ok": False, "confirm": "\n".join(warnings) + "\n\nそれでも登録しますか？"})
+
+    with transaction.atomic():
+        r = Reservation.objects.create(
+            reservation_type=rtype, date=d, time_slot=t, guests=guests, seating_preference=seating,
+            status="confirmed", source=source, notification_status="sent",
+        )
+        for menu_id, qty in merged.items():
+            m = menus[menu_id]
+            PickupItem.objects.create(reservation=r, menu_item=m, item_name_snapshot=m.title, unit_price_snapshot=m.price, quantity=qty)
+        # 店主が受けた予約なので、お返事の順番待ちには入れない（held_at を入れておく）
+        ReservationContact.objects.create(reservation=r, name=name, phone=phone, memo=memo, held_at=timezone.now())
+    safe_sync_reservation(r, store, {"name": name, "phone": phone, "email": "", "note": memo})
+
+    from .flow import _tell_answered, _when
+
+    what = f"{r.guests}名の予約" if rtype == "seat" else "持ち帰りの予約"
+    _tell_answered(
+        user,
+        f"{_when(r)} {what}を登録しました（{r.get_source_display()}で受付）",
+        [f"予約番号: {r.booking_code}", "※ お名前・連絡先は載せていません"] + (["※ 注意: " + " ".join(warnings)] if warnings else []),
+        test=is_test_name(name),
+        event="reservation",
+        verb="登録",
+    )
+    logger.info("Reservation added from owner screen: %s", r.booking_code)
+    return JsonResponse(
+        {"ok": True, "message": f"{_label(d)} {t:%H:%M} の予約を登録しました（予約番号 {r.booking_code}）。",
+         **day_detail(d, _hide_tests(user), _is_dev(user))}
+    )

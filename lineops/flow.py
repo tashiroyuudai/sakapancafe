@@ -423,7 +423,7 @@ ANSWER_LABELS = {
 }
 
 
-def _tell_answered(user: LineUser, subject: str, lines: list[str], *, test: bool, event: str) -> None:
+def _tell_answered(user: LineUser, subject: str, lines: list[str], *, test: bool, event: str, verb: str = "返信") -> None:
     """店主が返信したことを、開発者の Discord に控えとして知らせる（お名前・内容は載せない）。"""
     from sakapansite.models import StoreSettings
     from sakapansite.notifications import send_discord
@@ -431,7 +431,7 @@ def _tell_answered(user: LineUser, subject: str, lines: list[str], *, test: bool
     who = "テスト・" if test else ""
     who += user.get_role_display()
     try:
-        send_discord(f"【{StoreSettings.get_solo().store_name}】{subject}（{who}が返信）", "\n".join(lines), event=event)
+        send_discord(f"【{StoreSettings.get_solo().store_name}】{subject}（{who}が{verb}）", "\n".join(lines), event=event)
     except Exception as exc:
         logger.error("Discord answered notice failed: %s", type(exc).__name__)
 

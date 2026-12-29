@@ -433,3 +433,73 @@ class IssueImageTests(TestCase):
                 mock.patch("sakapansite.schedule_image._remember_issued"):
             self.assertTrue(si.send_month_image(2027, 1, requested_by=dev))
         self.assertEqual(line.call_args.kwargs["to"], dev)
+
+
+class AddReservationTests(TestCase):
+    """電話・店頭で受けた予約を、管理画面から登録する。"""
+
+    def setUp(self):
+        from sakapansite.models import Category, Menu
+
+        cache.clear()
+        self.owner = LineUser.objects.create(user_id="Uowner", role=LineUser.ROLE_OWNER)
+        self.token = signing.dumps({"u": self.owner.pk}, salt=oc.SALT, compress=True)
+        store = StoreSettings.get_solo()
+        store.regular_closed_weekdays = ""
+        store.save()
+        self.day = timezone.localdate() + timedelta(days=5)
+        cat = Category.objects.create(category="パン", sort_order=1)
+        self.bread = Menu.objects.create(title="塩パン", category=cat, price=200)
+
+    def post(self, body):
+        return self.client.post("/line/calendar/api/add-reservation", data=json.dumps(body), content_type="application/json",
+                                HTTP_X_OWNER_TOKEN=self.token)
+
+    def base(self, **kw):
+        body = {"date": self.day.isoformat(), "type": "seat", "source": "phone", "time": "12:00", "guests": 3,
+                "seating": "table", "items": [], "name": "山田", "phone": "090-0000-1111", "memo": "卵アレルギー"}
+        body.update(kw)
+        return body
+
+    @mock.patch("calendarapp.google_calendar.safe_sync_reservation")
+    def test_add_seat_by_phone(self, sync):
+        from lineops.flow import next_item
+        from lineops.models import ReservationContact
+
+        with mock.patch("sakapansite.notifications.send_discord") as discord:
+            data = self.post(self.base()).json()
+        self.assertTrue(data["ok"], data)
+        r = Reservation.objects.get()
+        self.assertEqual((r.status, r.source, r.guests, r.seating_preference), ("confirmed", "phone", 3, "table"))
+        c = ReservationContact.objects.get(reservation=r)
+        self.assertEqual((c.name, c.phone, c.memo), ("山田", "090-0000-1111", "卵アレルギー"))
+        self.assertEqual(data["reservations"][0]["source"], "電話")
+        self.assertIsNone(next_item(self.owner))  # 店主が受けた予約は、お返事の順番待ちに入らない
+        self.assertEqual(sync.call_args[0][2]["name"], "山田")
+        subject = discord.call_args[0][0]
+        self.assertIn("3名の予約を登録しました（電話で受付）（店主が登録）", subject)
+        self.assertNotIn("山田", " ".join(map(str, discord.call_args[0])))
+
+    @mock.patch("calendarapp.google_calendar.safe_sync_reservation")
+    def test_pickup_needs_items_and_counts(self, sync):
+        self.assertEqual(self.post(self.base(type="pickup")).status_code, 400)
+        data = self.post(self.base(type="pickup", items=[{"menu_id": self.bread.pk, "qty": 4}])).json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["totals"], [{"name": "塩パン", "qty": 4}])
+
+    @mock.patch("calendarapp.google_calendar.safe_sync_reservation")
+    def test_warns_when_full_then_allows(self, sync):
+        store = StoreSettings.get_solo()
+        store.slot_max_seats = 2
+        store.save()
+        res = self.post(self.base()).json()
+        self.assertFalse(res["ok"])
+        self.assertIn("残り 2 名分", res["confirm"])
+        self.assertFalse(Reservation.objects.exists())
+        self.assertTrue(self.post(self.base(confirm=True)).json()["ok"])
+
+    def test_rejects_bad_input(self):
+        for body in (self.base(name=""), self.base(time="03:00"), self.base(source="web"),
+                     self.base(date=(timezone.localdate() - timedelta(days=1)).isoformat()), self.base(guests=0)):
+            self.assertEqual(self.post(body).status_code, 400, body)
+        self.assertFalse(Reservation.objects.exists())

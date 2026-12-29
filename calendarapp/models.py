@@ -123,6 +123,12 @@ class Reservation(models.Model):
         ("cancelled", "キャンセル"),
         ("rejected", "お断り・対応不可"),
     ]
+    SOURCE_CHOICES = [
+        ("web", "ホームページ"),
+        ("phone", "電話"),
+        ("store", "店頭"),
+        ("other", "その他"),
+    ]
 
     user = models.ForeignKey(
         CustomUser,
@@ -166,6 +172,7 @@ class Reservation(models.Model):
         default="demo",
     )
     created_at = models.DateTimeField(verbose_name="受付日時", default=timezone.now)
+    source = models.CharField(verbose_name="受付方法", max_length=10, choices=SOURCE_CHOICES, default="web")
     customer_purged = models.BooleanField(
         verbose_name="お客様情報を削除済み",
         default=False,

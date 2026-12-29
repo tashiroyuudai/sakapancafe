@@ -133,6 +133,159 @@
     });
   }
 
+  // ---- 予約の追加（電話・店頭で受けた予約） ----
+  function choiceRow(options, value, onChange) {
+    var row = el("div", "oc-choice");
+    var buttons = [];
+    options.forEach(function (o) {
+      var b = el("button", "oc-small", o[1]);
+      b.type = "button";
+      b.addEventListener("click", function () { set(o[0]); });
+      buttons.push([o[0], b]);
+      row.appendChild(b);
+    });
+    function set(v) {
+      value = v;
+      buttons.forEach(function (x) { x[1].setAttribute("aria-pressed", String(x[0] === v)); });
+      onChange(v);
+    }
+    set(value);
+    return row;
+  }
+
+  function openAdd() {
+    var panel = $("ocAddPanel");
+    var date = state.dayDate;
+    busy(true);
+    var menusReq = state.menus ? Promise.resolve({ ok: true, menus: state.menus }) : api("GET", "/line/calendar/api/menus");
+    Promise.all([menusReq, api("GET", "/line/calendar/api/slots?date=" + date)]).then(function (results) {
+      busy(false);
+      var menus = results[0], slots = results[1];
+      if (!menus.ok) { showMessage(menus.error, true); return; }
+      if (!slots.ok) { showMessage(slots.error, true); return; }
+      state.menus = menus.menus;
+      buildAdd(panel, date, menus.menus, slots);
+    });
+  }
+
+  function buildAdd(panel, date, menus, slots) {
+    panel.textContent = "";
+    var f = { type: "seat", source: "phone", guests: 2, seating: "any", order: [] };
+
+    panel.appendChild(el("h4", null, "どこで受けましたか"));
+    panel.appendChild(choiceRow([["phone", "電話"], ["store", "お店で"], ["other", "その他"]], f.source, function (v) { f.source = v; }));
+
+    panel.appendChild(el("h4", null, "予約の種類"));
+    var seatBox = el("div");
+    panel.appendChild(choiceRow([["seat", "お席"], ["pickup", "持ち帰り"]], f.type, function (v) {
+      f.type = v;
+      seatBox.hidden = v !== "seat";
+    }));
+
+    panel.appendChild(el("h4", null, "時間"));
+    var timeSel = el("select", "oc-select");
+    slots.slots.forEach(function (t) {
+      var o = el("option", null, t);
+      o.value = t;
+      timeSel.appendChild(o);
+    });
+    panel.appendChild(timeSel);
+
+    seatBox.appendChild(el("h4", null, "人数"));
+    var g = el("div", "oc-edit-row");
+    g.appendChild(el("span", null, "人数（名）"));
+    g.appendChild(stepper(f.guests, 1, Math.max(1, slots.seat_total), function (v) { f.guests = v; }));
+    seatBox.appendChild(g);
+    seatBox.appendChild(el("h4", null, "お席の希望"));
+    seatBox.appendChild(choiceRow([["any", "どこでも"], ["table", "テーブル"], ["counter", "カウンター"]], f.seating, function (v) { f.seating = v; }));
+    panel.appendChild(seatBox);
+
+    panel.appendChild(el("h4", null, "ご注文（お席はなくてもかまいません）"));
+    var list = el("div");
+    panel.appendChild(list);
+    var addRow = el("div", "oc-add");
+    var addSel = el("select", "oc-select");
+    var addBtn = el("button", "oc-small", "追加する");
+    addBtn.type = "button";
+    function drawItems() {
+      list.textContent = "";
+      f.order.forEach(function (o) {
+        var row = el("div", "oc-edit-row");
+        row.appendChild(el("span", null, o.name));
+        row.appendChild(stepper(o.qty, 0, 99, function (v) { o.qty = v; }));
+        list.appendChild(row);
+      });
+      addSel.textContent = "";
+      var first = el("option", null, "商品を選んでください");
+      first.value = "";
+      addSel.appendChild(first);
+      menus.forEach(function (m) {
+        if (f.order.some(function (o) { return o.menu_id === m.id; })) { return; }
+        var opt = el("option", null, m.title);
+        opt.value = String(m.id);
+        addSel.appendChild(opt);
+      });
+    }
+    addBtn.addEventListener("click", function () {
+      var id = parseInt(addSel.value, 10);
+      if (!id) { return; }
+      var m = menus.filter(function (x) { return x.id === id; })[0];
+      f.order.push({ menu_id: id, name: m.title, qty: 1 });
+      drawItems();
+    });
+    addRow.appendChild(addSel);
+    addRow.appendChild(addBtn);
+    drawItems();
+    panel.appendChild(addRow);
+
+    panel.appendChild(el("h4", null, "お名前"));
+    var nameIn = el("input", "oc-memo-input");
+    nameIn.maxLength = 80;
+    nameIn.placeholder = "例：山田さま";
+    panel.appendChild(nameIn);
+    panel.appendChild(el("h4", null, "電話番号（わかれば）"));
+    var phoneIn = el("input", "oc-memo-input");
+    phoneIn.type = "tel";
+    phoneIn.maxLength = 20;
+    panel.appendChild(phoneIn);
+    panel.appendChild(el("h4", null, "メモ（アレルギー・ご要望など）"));
+    var memoIn = el("textarea", "oc-memo-input");
+    memoIn.rows = 3;
+    memoIn.maxLength = 500;
+    panel.appendChild(memoIn);
+    panel.appendChild(el("p", "oc-help", "お名前・電話番号・メモは、ホームページからの予約と同じく、予約日の翌日に自動で消えます。"));
+
+    function send(confirmed) {
+      var items = f.order.filter(function (o) { return o.qty > 0; }).map(function (o) { return { menu_id: o.menu_id, qty: o.qty }; });
+      if (!nameIn.value.trim()) { showMessage("お名前を入れてください。", true); return; }
+      if (f.type === "pickup" && !items.length) { showMessage("持ち帰りの予約は、商品を1つ以上にしてください。", true); return; }
+      var body = {
+        date: date, type: f.type, source: f.source, time: timeSel.value, guests: f.guests, seating: f.seating,
+        items: items, name: nameIn.value, phone: phoneIn.value, memo: memoIn.value, confirm: !!confirmed
+      };
+      busy(true, "登録しています…");
+      api("POST", "/line/calendar/api/add-reservation", body).then(function (res) {
+        busy(false);
+        if (res.confirm) {
+          if (window.confirm(res.confirm)) { send(true); }
+          return;
+        }
+        if (!res.ok) { showMessage(res.error, true); return; }
+        renderDay(res, state.day);
+        showMessage(res.message, false);
+      });
+    }
+    var save = el("button", "oc-btn hours", "この内容で登録する");
+    save.type = "button";
+    save.addEventListener("click", function () { send(false); });
+    var cancel = el("button", "oc-btn regular", "やめる");
+    cancel.type = "button";
+    cancel.addEventListener("click", function () { panel.hidden = true; panel.textContent = ""; });
+    panel.appendChild(save);
+    panel.appendChild(cancel);
+    panel.hidden = false;
+  }
+
   // ---- 開発者による立て直し ----
   var FIX_ACTIONS = [
     ["message", "お客様にメールだけ送る（状態は変えない）"],
@@ -354,6 +507,7 @@
 
   function renderDay(detail, d) {
     state.day = d;
+    state.dayDate = detail.date;
     $("ocDayTitle").textContent = detail.label;
     var st = stateText(d);
     var n = detail.reservations.length;
@@ -395,6 +549,7 @@
         card.appendChild(memo);
       }
       card.appendChild(el("div", "who", r.name ? r.name + " 様" : "予約番号 " + r.code));
+      if (r.source) { card.appendChild(el("div", "meta", r.source + "で受付")); }
       var meta = [];
       if (r.guests) { meta.push(r.guests + " 名"); }
       if (r.seating) { meta.push(r.seating); }
@@ -425,6 +580,13 @@
       if (r.fixable) { addFixButton(card, r); }
       box.appendChild(card);
     });
+
+    // 予約の追加（今日以降）
+    var canAdd = detail.date >= todayIso();
+    $("ocAddBtn").hidden = !canAdd;
+    $("ocAddHelp").hidden = !canAdd;
+    $("ocAddPanel").hidden = true;
+    $("ocAddPanel").textContent = "";
 
     // お休み・営業時間の変更
     var editable = d && d.editable;
@@ -659,6 +821,7 @@
       if (v === "inquiries") { loadInquiries(); }
     });
   });
+  $("ocAddBtn").addEventListener("click", openAdd);
   $("ocIssue").addEventListener("click", function () {
     if (!state.year) { return; }
     var label = state.year + "年" + state.month + "月";

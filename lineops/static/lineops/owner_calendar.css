@@ -169,3 +169,9 @@ main { max-width: 600px; margin: 0 auto; padding: 0 12px 40px; }
 .oc-fix-preview pre { white-space: pre-wrap; word-break: break-all; font: inherit; font-size: 0.95rem; background: #fff; border-radius: 8px; padding: 8px; }
 
 .oc-issue { margin-top: 16px; }
+
+/* 予約の追加 */
+#ocAddBtn { margin-top: 4px; }
+.oc-choice { display: flex; gap: 8px; flex-wrap: wrap; }
+.oc-choice .oc-small[aria-pressed="true"] { background: var(--hours); color: #fff; }
+input.oc-memo-input { min-height: 48px; }

@@ -133,10 +133,11 @@ class ReservationAdmin(admin.ModelAdmin):
         "time_slot",
         "guests",
         "status",
+        "source",
         "notification_status",
         "created_at",
     )
-    list_filter = ("reservation_type", "status", "date", "notification_status")
+    list_filter = ("reservation_type", "status", "source", "date", "notification_status")
     list_editable = ("status",)
     search_fields = ("booking_code",)
     readonly_fields = ("booking_code", "created_at", "notification_status", "google_event_id")

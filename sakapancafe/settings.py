@@ -256,3 +256,15 @@ EMAIL_BACKEND = (
 # Optional Cloudflare Turnstile CAPTCHA
 TURNSTILE_SITE_KEY = os.environ.get("TURNSTILE_SITE_KEY", "")
 TURNSTILE_SECRET_KEY = os.environ.get("TURNSTILE_SECRET_KEY", "")
+
+# テストの実行中は、本物の外部サービス（Discord・LINE・Google）に絶対に送らない。
+# 送り先が必要なテストは、テストの中で override_settings を使って偽の宛先を入れる。
+if TESTING:
+    DISCORD_WEBHOOK_URL = ""
+    LINE_CHANNEL_SECRET = ""
+    LINE_CHANNEL_ACCESS_TOKEN = ""
+    GOOGLE_CALENDAR_ID = ""
+    GOOGLE_SERVICE_ACCOUNT_FILE = ""
+    STORE_SCHEDULE_CALENDAR_ID = ""
+    GBP_LOCATION = ""
+    EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"

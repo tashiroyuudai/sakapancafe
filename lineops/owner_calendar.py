@@ -1115,3 +1115,153 @@ def api_add_reservation(request):
         {"ok": True, "message": f"{_label(d)} {t:%H:%M} の予約を登録しました（予約番号 {r.booking_code}）。",
          **day_detail(d, _hide_tests(user), _is_dev(user))}
     )
+
+
+# ---- お客様用 LINE へのお知らせ（店主・開発者が送る） -----------------------------------------
+# 友だち全員に届く。友だちの人数分が月の無料枠から減るので、送る前に人数と残りを見せ、足りなければ送らない。
+
+NOTICE_MAX_TEXT = 1000
+
+
+def _notice_status() -> dict:
+    from . import customer_line
+
+    count = customer_line.followers()
+    limit, used = customer_line.quota()
+    left = None if limit is None or used is None else max(0, limit - used)
+    return {"followers": count, "quota_limit": limit, "quota_left": left, "unlimited": limit is None and used is not None}
+
+
+def _notice_card(b) -> dict:
+    at = timezone.localtime(b.created_at)
+    who = b.sent_by.get_role_display() if b.sent_by else ""
+    return {
+        "id": b.pk,
+        "at": f"{at.month}/{at.day} {at:%H:%M}",
+        "who": who,
+        "text": b.text,
+        "image": f"{settings.MEDIA_URL}{b.image}-s.jpg" if b.image else "",
+        "status": b.status,
+        "status_label": {"sent": "送信済み", "failed": "送れませんでした", "test": "試し送信"}.get(b.status, b.status),
+        "recipients": b.recipients,
+        "error": b.error,
+    }
+
+
+@never_cache
+@require_GET
+def api_notice(request):
+    from . import customer_line
+    from .models import CustomerBroadcast
+
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    if not customer_line.enabled():
+        return JsonResponse({"ok": True, "enabled": False, "history": []})
+    history = [_notice_card(b) for b in CustomerBroadcast.objects.select_related("sent_by")[:20]]
+    return JsonResponse({"ok": True, "enabled": True, **_notice_status(), "history": history})
+
+
+@csrf_exempt  # Cookie ではなく署名付きの鍵（ヘッダー）で本人確認するため
+@never_cache
+@require_POST
+def api_send_notice(request):
+    """お知らせを送る。mode=test は押した人にだけ（試し）、mode=all は友だち全員に。"""
+    import re
+
+    from django.core.cache import cache
+
+    from sakapansite.models import StoreSettings
+    from sakapansite.notifications import send_discord
+
+    from . import customer_line
+    from .models import CustomerBroadcast
+
+    user, error = _api_guard(request, need_calendar=False)
+    if error:
+        return error
+    if not customer_line.enabled():
+        return _deny("お客様用LINEの設定がまだです。開発担当にお知らせください。", 503)
+    try:
+        data = json.loads(request.body.decode("utf-8") or "{}")
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return _deny("内容が正しくありません。", 400)
+    if not isinstance(data, dict):
+        return _deny("内容が正しくありません。", 400)
+    text = str(data.get("text") or "").replace("\r\n", "\n").strip()
+    photo = data.get("image") or ""
+    mode = data.get("mode")
+    key = str(data.get("key") or "")
+    if mode not in ("test", "all") or not re.fullmatch(r"[0-9a-f-]{36}", key):
+        return _deny("内容が正しくありません。", 400)
+    if not text and not photo:
+        return _deny("お知らせの文か写真を入れてください。", 400)
+    if len(text) > NOTICE_MAX_TEXT:
+        return _deny(f"文が長すぎます（{NOTICE_MAX_TEXT}文字まで）。", 400)
+    if mode == "all" and CustomerBroadcast.objects.filter(retry_key=key, status=CustomerBroadcast.STATUS_SENT).exists():
+        return JsonResponse({"ok": True, "message": "このお知らせは送信済みです。"})
+    # 2回押してしまっても、同時には1回だけ
+    lock = f"notice-send:{user.pk}"
+    if not cache.add(lock, 1, timeout=60):
+        return _deny("いま送っています。少しお待ちください。", 429)
+    try:
+        image = ""
+        if photo:
+            try:
+                image = customer_line.save_notice_image(str(photo))
+            except Exception:
+                return _deny("写真を読み込めませんでした。別の写真でお試しください。", 400)
+        messages = customer_line.notice_messages(text, image)
+        if mode == "test":
+            ok, reason = customer_line.push_one(user.user_id, messages)
+            CustomerBroadcast.objects.create(
+                sent_by=user, text=text, image=image, recipients=1 if ok else 0,
+                status=CustomerBroadcast.STATUS_TEST if ok else CustomerBroadcast.STATUS_FAILED,
+                retry_key=_test_key(), error=reason[:200],
+            )
+            if not ok:
+                return _deny(f"試し送信できませんでした。{reason}", 502)
+            return JsonResponse({"ok": True, "message": "あなたの LINE（お客様用アカウントのトーク）に試しに送りました。"})
+
+        status = _notice_status()
+        count, left = status["followers"], status["quota_left"]
+        if count is None or (left is None and not status["unlimited"]):
+            return _deny("友だちの人数か、今月の残りを確かめられませんでした。少し時間をおいてお試しください。", 502)
+        if not status["unlimited"] and count > left:
+            return _deny(f"今月の残り（{left}通）では、友だち{count}人に送れません。来月までお待ちください。", 409)
+        if not data.get("confirm"):
+            return JsonResponse({"ok": False, "confirm": f"友だち{count}人に送ります。よろしいですか？", "followers": count})
+        ok, reason = customer_line.broadcast(messages, key)
+        CustomerBroadcast.objects.update_or_create(
+            retry_key=key,
+            defaults={
+                "sent_by": user, "text": text, "image": image, "recipients": count,
+                "status": CustomerBroadcast.STATUS_SENT if ok else CustomerBroadcast.STATUS_FAILED,
+                "error": reason[:200],
+            },
+        )
+        store = StoreSettings.get_solo()
+        lines = [f"届く人数（目安）：{count}人"] + ([f"理由：{reason}"] if reason else []) + ["", text or "（写真のみ）"]
+        if image:
+            lines.append(f"写真：{customer_line.site(settings.MEDIA_URL)}{image}.jpg")
+        subject = "お客様LINEにお知らせを送りました" if ok else "お客様LINEのお知らせを送れませんでした"
+        try:
+            send_discord(
+                f"【{store.store_name}】{subject}（{user.get_role_display()}が送信）",
+                "\n".join(lines),
+                event="notice" if ok else "alert",
+            )
+        except Exception as exc:
+            logger.error("Discord notice copy failed: %s", type(exc).__name__)
+        if not ok:
+            return _deny(f"送れませんでした。{reason}", 502)
+        return JsonResponse({"ok": True, "message": f"友だち{count}人にお知らせを送りました。"})
+    finally:
+        cache.delete(lock)
+
+
+def _test_key() -> str:
+    import uuid
+
+    return "test-" + uuid.uuid4().hex[:32]

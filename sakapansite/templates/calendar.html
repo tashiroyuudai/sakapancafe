@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}営業日カレンダー｜{{ store.store_name }}{% endblock %}
+{% block meta_description %}{{ store.store_name }}の今月と来月の営業日・お休み・営業時間の変更をご確認いただけます。{% endblock %}
+{% block og_title %}営業日カレンダー｜{{ store.store_name }}{% endblock %}
+
+{% block content %}
+<section class="section section-kraft">
+  <div class="container calendar-page">
+    <div class="section-header">
+      <span class="kicker">CALENDAR</span>
+      <h1 class="section-title">営業日カレンダー</h1>
+      <p class="section-lead">今月と来月のお休み・営業時間の変更です。変更があると、このページも自動で新しくなります。</p>
+    </div>
+    {% for m in months %}
+      <figure class="calendar-month">
+        <img src="{% url 'sakapansite:calendar-image' m.year m.month %}" alt="{{ m.year }}年{{ m.month }}月の営業日カレンダー" width="1080" height="1350" loading="{% if forloop.first %}eager{% else %}lazy{% endif %}">
+      </figure>
+    {% endfor %}
+    <p style="text-align:center;margin-top:16px;">
+      <a class="btn btn-primary" href="{% url 'sakapansite:index' %}#reservation">席・受取を予約する</a>
+    </p>
+  </div>
+</section>
+{% endblock %}

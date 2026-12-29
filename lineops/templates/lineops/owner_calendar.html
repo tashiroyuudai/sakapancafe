@@ -6,13 +6,14 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <title>さかぱん cafe 管理</title>
-  <link rel="stylesheet" href="{% static 'lineops/owner_calendar.css' %}?v=20261229a">
+  <link rel="stylesheet" href="{% static 'lineops/owner_calendar.css' %}?v=20261229b">
 </head>
 <body>
   <nav class="oc-tabs" id="ocTabs">
     <button type="button" class="oc-tab" data-view="calendar" aria-pressed="true">カレンダー</button>
     <button type="button" class="oc-tab" data-view="list" aria-pressed="false">予約一覧</button>
     <button type="button" class="oc-tab" data-view="inquiries" aria-pressed="false" id="ocInqTab" hidden>問い合わせ</button>
+    <button type="button" class="oc-tab" data-view="notice" aria-pressed="false">お知らせ</button>
   </nav>
 
   <main>
@@ -54,6 +55,37 @@
       <div id="ocInqList"></div>
     </section>
 
+    <!-- お客様用 LINE へのお知らせ -->
+    <section id="viewNotice" hidden>
+      <h2 class="oc-h2">お客様へのお知らせ</h2>
+      <p class="oc-help">お店の LINE（お客様用）を友だち追加している方、全員に届きます。</p>
+      <div id="ocNoticeOff" class="oc-card" hidden>
+        <p>お客様用 LINE の設定がまだです。開発担当にお知らせください。</p>
+      </div>
+      <div id="ocNoticeForm" hidden>
+        <p class="oc-notice-count" id="ocNoticeCount"></p>
+        <label class="oc-label" for="ocNoticeText">お知らせの文</label>
+        <textarea id="ocNoticeText" class="oc-memo-input" rows="6" maxlength="1000" placeholder="例：本日は満席のため、ご予約のない方はお持ち帰りのみとなります。"></textarea>
+        <p class="oc-help" id="ocNoticeLen">0 / 1000文字</p>
+        <label class="oc-btn regular oc-notice-photo">
+          写真をつける（なくても送れます）
+          <input type="file" id="ocNoticePhoto" accept="image/*" hidden>
+        </label>
+        <div id="ocNoticePhotoBox" hidden>
+          <button type="button" class="oc-btn regular" id="ocNoticePhotoClear">写真をはずす</button>
+        </div>
+        <h3 class="oc-h3">お客様にはこう見えます</h3>
+        <div class="oc-notice-preview" id="ocNoticePreview">
+          <p class="oc-help">文を入れると、ここに表示されます。</p>
+        </div>
+        <button type="button" class="oc-btn hours" id="ocNoticeSend">友だち全員に送る</button>
+        <button type="button" class="oc-btn regular" id="ocNoticeTest">自分にだけ試しに送る</button>
+        <p class="oc-help">送ったお知らせは取り消せません。送る前に、上の見え方をよくご確認ください。</p>
+      </div>
+      <h3 class="oc-h3">これまでに送ったお知らせ</h3>
+      <div id="ocNoticeHistory"></div>
+    </section>
+
     <!-- その日の詳細 -->
     <section id="viewDay" hidden>
       <button type="button" class="oc-back" id="ocBack">◀ もどる</button>
@@ -93,6 +125,6 @@
 
   <div id="ocConfig" data-liff-id="{{ liff_id }}" hidden></div>
   {% if liff_id %}<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>{% endif %}
-  <script src="{% static 'lineops/owner_calendar.js' %}?v=20261229a"></script>
+  <script src="{% static 'lineops/owner_calendar.js' %}?v=20261229b"></script>
 </body>
 </html>

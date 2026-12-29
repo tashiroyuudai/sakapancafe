@@ -8,7 +8,7 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 from lineops.webhook import webhook as line_webhook
-from lineops import customer_reply, owner_calendar
+from lineops import customer_line, customer_reply, owner_calendar
 from sakapansite import stats
 from sakapansite.health import healthz
 from sakapansite.sitemaps import SITEMAPS
@@ -36,6 +36,7 @@ urlpatterns = [
     path("healthz", healthz),
     # 管理専用LINE からの受け口（LINE の署名があるものだけ受け付ける）
     path("line/webhook", line_webhook),
+    path("line/customer/webhook", customer_line.webhook),
     path("r/", customer_reply.page),
     path("api/reservation-reply/info", customer_reply.api_info),
     path("api/reservation-reply/send", customer_reply.api_send),
@@ -53,6 +54,8 @@ urlpatterns = [
     path("line/calendar/api/add-reservation", owner_calendar.api_add_reservation),
     path("line/calendar/api/fix/reservation", owner_calendar.api_fix_reservation),
     path("line/calendar/api/fix/inquiry", owner_calendar.api_fix_inquiry),
+    path("line/calendar/api/notice", owner_calendar.api_notice),
+    path("line/calendar/api/notice/send", owner_calendar.api_send_notice),
     path("api/s", stats.collect),
     path(settings.ADMIN_URL + "stats/", admin.site.admin_view(stats.dashboard), name="stats-dashboard"),
     path(settings.ADMIN_URL, admin.site.urls),

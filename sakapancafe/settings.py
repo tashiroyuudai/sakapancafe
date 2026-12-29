@@ -62,6 +62,8 @@ def _parse_database_url(url: str) -> dict:
 _load_dotenv(BASE_DIR / ".env")
 # メール送信（Resend）の設定は secrets/mail.env に置く（.env より後なので .env が優先）
 _load_dotenv(BASE_DIR / "secrets" / "mail.env")
+# お客様用 LINE 公式アカウント（Messaging API）の鍵は secrets/customer_line.env に置く
+_load_dotenv(BASE_DIR / "secrets" / "customer_line.env")
 
 HAS_DATABASE_URL = bool(os.environ.get("DATABASE_URL"))
 DEBUG = _env_bool("DEBUG", not HAS_DATABASE_URL)
@@ -168,6 +170,9 @@ LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").stri
 # 店主用カレンダー画面（LIFF）。LINE Login チャネルのチャネルIDと LIFF ID（どちらも秘密情報ではない）
 LINE_LOGIN_CHANNEL_ID = os.environ.get("LINE_LOGIN_CHANNEL_ID", "").strip()
 LINE_LIFF_ID = os.environ.get("LINE_LIFF_ID", "").strip()
+# お客様用 LINE 公式アカウント（お知らせの一斉送信・メニュー・定型の返事）
+CUSTOMER_LINE_CHANNEL_SECRET = os.environ.get("CUSTOMER_LINE_CHANNEL_SECRET", "").strip()
+CUSTOMER_LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("CUSTOMER_LINE_CHANNEL_ACCESS_TOKEN", "").strip()
 
 # Google マップ（ビジネスプロフィール）の特別営業時間を自動で合わせる
 # GBP_LOCATION: "locations/数字"、GBP_TOKEN_FILE: scripts/gbp_authorize.py で作ったリフレッシュトークン
@@ -263,6 +268,8 @@ if TESTING:
     DISCORD_WEBHOOK_URL = ""
     LINE_CHANNEL_SECRET = ""
     LINE_CHANNEL_ACCESS_TOKEN = ""
+    CUSTOMER_LINE_CHANNEL_SECRET = ""
+    CUSTOMER_LINE_CHANNEL_ACCESS_TOKEN = ""
     GOOGLE_CALENDAR_ID = ""
     GOOGLE_SERVICE_ACCOUNT_FILE = ""
     STORE_SCHEDULE_CALENDAR_ID = ""

@@ -291,3 +291,53 @@ def contact_submit_api(request):
         },
         status=201,
     )
+
+
+# ---- 営業日カレンダー（お客様用 LINE のメニューなどから開く） ---------------------------------
+
+def _calendar_months(today):
+    from sakapansite.schedule_image import next_month
+
+    return [(today.year, today.month), next_month(today)]
+
+
+class CalendarView(TemplateView):
+    """今月と来月の営業日カレンダー（休みを変えると自動で最新になる）。"""
+
+    template_name = "calendar.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["store"] = StoreSettings.get_solo()
+        context["months"] = [{"year": y, "month": m} for y, m in _calendar_months(timezone.localdate())]
+        return context
+
+
+def calendar_image(request, year: int, month: int):
+    """営業日カレンダーの画像。内容が変わらない間は作り直さず、保存したものを返す。"""
+    from pathlib import Path
+
+    from django.http import FileResponse, Http404
+
+    from sakapansite.schedule_image import build_month_image, month_fingerprint
+
+    if (year, month) not in _calendar_months(timezone.localdate()):
+        raise Http404
+    folder = Path(settings.MEDIA_ROOT) / "calendar_cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{year}-{month:02d}-{month_fingerprint(year, month)[:16]}.jpg"
+    if not path.exists():
+        import io
+
+        from PIL import Image
+
+        for old in folder.glob(f"{year}-{month:02d}-*.jpg"):
+            old.unlink(missing_ok=True)
+        # スマホで軽く開けるよう、LINE に送る PNG ではなく JPEG にして保存する
+        image = Image.open(io.BytesIO(build_month_image(year, month))).convert("RGB")
+        tmp = path.with_suffix(".tmp")
+        image.save(tmp, "JPEG", quality=82, optimize=True, progressive=True)
+        tmp.replace(path)
+    response = FileResponse(open(path, "rb"), content_type="image/jpeg")
+    response["Cache-Control"] = "public, max-age=600"
+    return response

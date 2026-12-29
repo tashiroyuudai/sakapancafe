@@ -56,6 +56,7 @@
     $("viewCalendar").hidden = view !== "calendar";
     $("viewList").hidden = view !== "list";
     $("viewInquiries").hidden = view !== "inquiries";
+    $("viewNotice").hidden = view !== "notice";
     $("viewDay").hidden = view !== "day";
     Array.prototype.forEach.call(document.querySelectorAll(".oc-tab"), function (t) {
       t.setAttribute("aria-pressed", String(t.getAttribute("data-view") === view || (view === "day" && t.getAttribute("data-view") === state.back)));
@@ -474,6 +475,137 @@
     });
   }
 
+  // ---- お客様へのお知らせ ----
+  var notice = { photo: "", key: "", loaded: false };
+
+  function newKey() {
+    if (window.crypto && crypto.randomUUID) { return crypto.randomUUID(); }
+    var h = "0123456789abcdef", s = "";
+    for (var i = 0; i < 36; i++) { s += (i === 8 || i === 13 || i === 18 || i === 23) ? "-" : h[Math.floor(Math.random() * 16)]; }
+    return s;
+  }
+
+  function noticeChanged() {
+    notice.key = "";  // 中身が変わったら、別のお知らせとして扱う
+    var text = $("ocNoticeText").value;
+    $("ocNoticeLen").textContent = text.length + " / 1000文字";
+    var box = $("ocNoticePreview");
+    box.textContent = "";
+    if (!text.trim() && !notice.photo) {
+      box.appendChild(el("p", "oc-help", "文を入れると、ここに表示されます。"));
+      return;
+    }
+    if (text.trim()) { box.appendChild(el("div", "bubble", text.trim())); }
+    if (notice.photo) {
+      var img = el("img");
+      img.src = notice.photo;
+      img.alt = "つける写真";
+      box.appendChild(img);
+    }
+  }
+
+  function loadNotice() {
+    busy(true);
+    return api("GET", "/line/calendar/api/notice").then(function (data) {
+      busy(false);
+      if (!data.ok) { showMessage(data.error, true); return; }
+      $("ocNoticeOff").hidden = data.enabled;
+      $("ocNoticeForm").hidden = !data.enabled;
+      var c = $("ocNoticeCount");
+      if (data.enabled) {
+        var who = data.followers === null ? "友だちの人数を確かめられませんでした" : "いまの友だち：" + data.followers + "人";
+        var left = data.unlimited ? "（送れる数の上限なし）" : (data.quota_left === null ? "" : "／今月あと" + data.quota_left + "通送れます");
+        c.textContent = who + left;
+        var ng = data.followers !== null && data.quota_left !== null && !data.unlimited && data.followers > data.quota_left;
+        c.className = "oc-notice-count" + (ng ? " ng" : "");
+        if (ng) { c.textContent += "。今月の残りが足りないため、全員には送れません。"; }
+      }
+      var box = $("ocNoticeHistory");
+      box.textContent = "";
+      if (!data.history.length) { box.appendChild(el("p", "oc-empty-msg", "まだ送ったお知らせはありません。")); return; }
+      data.history.forEach(function (b) {
+        var card = el("div", "oc-card oc-notice-item");
+        var head = el("div", "head");
+        head.appendChild(el("span", null, b.at + "　" + b.who));
+        head.appendChild(el("span", "pending", b.status_label + (b.status === "sent" && b.recipients !== null ? "（" + b.recipients + "人）" : "")));
+        card.appendChild(head);
+        if (b.text) { card.appendChild(el("div", "note", b.text)); }
+        if (b.image) { var img = el("img"); img.src = b.image; img.alt = "送った写真"; card.appendChild(img); }
+        if (b.error) { card.appendChild(el("p", "oc-help", "理由：" + b.error)); }
+        box.appendChild(card);
+      });
+    });
+  }
+
+  function shrinkPhoto(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = reject;
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = reject;
+        img.onload = function () {
+          var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.85));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function sendNotice(mode, confirmed) {
+    var text = $("ocNoticeText").value.trim();
+    if (!text && !notice.photo) { showMessage("お知らせの文か写真を入れてください。", true); return; }
+    if (!notice.key) { notice.key = newKey(); }
+    var body = { mode: mode, text: text, image: notice.photo, key: notice.key, confirm: !!confirmed };
+    busy(true, mode === "test" ? "試しに送っています…" : "確かめています…");
+    api("POST", "/line/calendar/api/notice/send", body).then(function (res) {
+      busy(false);
+      if (!res.ok && res.confirm) {
+        if (window.confirm(res.confirm + "\n\n送ったお知らせは取り消せません。")) { sendNotice(mode, true); }
+        return;
+      }
+      showMessage(res.ok ? res.message : res.error, !res.ok);
+      if (res.ok && mode === "all") {
+        $("ocNoticeText").value = "";
+        notice.photo = "";
+        $("ocNoticePhotoBox").hidden = true;
+        noticeChanged();
+      }
+      if (mode === "test") { notice.key = ""; }
+      loadNotice();
+    });
+  }
+
+  $("ocNoticeText").addEventListener("input", noticeChanged);
+  $("ocNoticePhoto").addEventListener("change", function () {
+    var file = this.files && this.files[0];
+    this.value = "";
+    if (!file) { return; }
+    busy(true, "写真を読み込んでいます…");
+    shrinkPhoto(file).then(function (data) {
+      busy(false);
+      notice.photo = data;
+      $("ocNoticePhotoBox").hidden = false;
+      noticeChanged();
+    }, function () {
+      busy(false);
+      showMessage("写真を読み込めませんでした。別の写真でお試しください。", true);
+    });
+  });
+  $("ocNoticePhotoClear").addEventListener("click", function () {
+    notice.photo = "";
+    $("ocNoticePhotoBox").hidden = true;
+    noticeChanged();
+  });
+  $("ocNoticeSend").addEventListener("click", function () { sendNotice("all", false); });
+  $("ocNoticeTest").addEventListener("click", function () { sendNotice("test", false); });
+
   // ---- その日の詳細 ----
   function stateText(d) {
     if (!d) { return ""; }
@@ -819,6 +951,7 @@
       show(v);
       if (v === "list") { loadList(); }
       if (v === "inquiries") { loadInquiries(); }
+      if (v === "notice") { loadNotice(); }
     });
   });
   $("ocAddBtn").addEventListener("click", openAdd);

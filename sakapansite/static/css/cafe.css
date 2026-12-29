@@ -2431,3 +2431,20 @@ a:hover {
 .reply-page .contact-wrap { margin-top: 18px; }
 .reply-cancel { margin-top: 28px; padding-top: 18px; border-top: 1px dashed var(--line, #d5e3e5); }
 .reply-cancel p { font-size: 0.9rem; color: var(--ink-muted); }
+
+/* 営業日カレンダー（/calendar/） */
+.calendar-page {
+  max-width: 560px;
+}
+
+.calendar-month {
+  margin: 0 0 18px;
+}
+
+.calendar-month img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+}

@@ -124,3 +124,29 @@ class Conversation(models.Model):
     addendum = EncryptedTextField(blank=True, default="")
     nonce = models.CharField(max_length=16)
     expires_at = models.DateTimeField()
+
+
+# ---- お客様用 LINE 公式アカウントからのお知らせ -----------------------------------
+
+class CustomerBroadcast(models.Model):
+    """お客様用 LINE の友だち全員に送ったお知らせの記録（お店からのお知らせなので個人情報は含まない）。"""
+
+    STATUS_SENT = "sent"
+    STATUS_FAILED = "failed"
+    STATUS_TEST = "test"
+
+    created_at = models.DateTimeField("送った日時", auto_now_add=True)
+    sent_by = models.ForeignKey(
+        LineUser, verbose_name="送った人", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    text = models.TextField("本文", blank=True, default="")
+    image = models.CharField("写真（media 内の場所）", max_length=200, blank=True, default="")
+    status = models.CharField("結果", max_length=10, default=STATUS_SENT)
+    recipients = models.IntegerField("送った人数（目安）", null=True, blank=True)
+    retry_key = models.CharField(max_length=40, unique=True)
+    error = models.CharField("失敗の理由", max_length=200, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "お客様LINEのお知らせ"
+        verbose_name_plural = "お客様LINEのお知らせ"

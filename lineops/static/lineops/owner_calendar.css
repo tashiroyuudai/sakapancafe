@@ -175,3 +175,18 @@ main { max-width: 600px; margin: 0 auto; padding: 0 12px 40px; }
 .oc-choice { display: flex; gap: 8px; flex-wrap: wrap; }
 .oc-choice .oc-small[aria-pressed="true"] { background: var(--hours); color: #fff; }
 input.oc-memo-input { min-height: 48px; }
+
+/* お客様へのお知らせ */
+.oc-tab { font-size: 1rem; padding: 0 2px; }
+.oc-label { display: block; font-weight: 700; margin: 12px 0 6px; }
+.oc-notice-count { background: #e6f3f8; border-radius: 12px; padding: 10px 12px; font-weight: 700; }
+.oc-notice-count.ng { background: #fdecea; color: #a12a1f; }
+.oc-notice-photo { display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.oc-notice-preview { background: #8cabd9; border-radius: 14px; padding: 14px; }
+.oc-notice-preview .bubble {
+  background: #fff; border-radius: 16px; padding: 10px 12px; margin: 0 40px 8px 0;
+  white-space: pre-wrap; word-break: break-word; line-height: 1.5;
+}
+.oc-notice-preview img { display: block; max-width: 70%; border-radius: 14px; margin-bottom: 8px; }
+.oc-notice-item .note { white-space: pre-wrap; }
+.oc-notice-item img { display: block; max-width: 50%; border-radius: 10px; margin-top: 8px; }

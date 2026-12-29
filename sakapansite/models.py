@@ -316,6 +316,7 @@ class StoreSettings(models.Model):
     # SNS・口コミリンク
     instagram_url = models.URLField("Instagram URL", blank=True, default="https://www.instagram.com/sakapan.cafe/")
     x_url = models.URLField("X (旧Twitter) URL", blank=True, default="https://x.com/sakapanshimai/")
+    line_url = models.URLField("LINE 公式アカウントの友だち追加 URL", blank=True, default="https://lin.ee/qybYiDh")
     facebook_url = models.URLField(
         "Facebook URL",
         blank=True,

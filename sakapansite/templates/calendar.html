@@ -17,6 +17,7 @@
         <img src="{% url 'sakapansite:calendar-image' m.year m.month %}" alt="{{ m.year }}年{{ m.month }}月の営業日カレンダー" width="1080" height="1350" loading="{% if forloop.first %}eager{% else %}lazy{% endif %}">
       </figure>
     {% endfor %}
+    {% include "_line_friend.html" %}
     <p style="text-align:center;margin-top:16px;">
       <a class="btn btn-primary" href="{% url 'sakapansite:index' %}#reservation">席・受取を予約する</a>
     </p>

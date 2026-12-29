@@ -1,0 +1,9 @@
+{% load static %}{% if store.line_url %}
+<div class="line-friend{% if compact %} compact{% endif %}">
+  <div class="line-friend-text">
+    <strong>LINEで最新情報を受け取れます！</strong>
+    <span>お休みのお知らせや新しいメニューを、LINEでお届けします。</span>
+  </div>
+  <a class="line-friend-btn" href="{{ store.line_url }}" target="_blank" rel="noopener noreferrer" data-track="line-add"><img src="{% static 'assets/img/line-add-friends.png' %}" alt="LINEで友だち追加" width="116" height="36" loading="lazy"></a>
+</div>
+{% endif %}

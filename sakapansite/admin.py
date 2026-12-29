@@ -112,6 +112,7 @@ class StoreSettingsAdmin(admin.ModelAdmin):
                 "fields": (
                     "instagram_url",
                     "x_url",
+                    "line_url",
                     "facebook_url",
                     "note_url",
                     "tabelog_url",

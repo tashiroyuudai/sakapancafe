@@ -437,7 +437,7 @@
     <div class="section-header">
       <span class="kicker">News &amp; Reviews</span>
       <h2 class="section-title">営業日案内・口コミ・SNS</h2>
-      <p class="section-lead">最新の営業スケジュールはテキストとInstagramの両方でお知らせしています。</p>
+      <p class="section-lead">最新の営業スケジュールは、ホームページ・LINE・Instagramでお知らせしています。</p>
     </div>
 
     <div class="reviews-grid">
@@ -459,6 +459,7 @@
             </ul>
           </div>
         {% endif %}
+        {% include "_line_friend.html" %}
         <div class="link-cards">
           {% if store.instagram_url %}
             <a class="ext-link-card" href="{{ store.instagram_url }}" target="_blank" rel="noopener noreferrer"><span class="ext-link-main">{% link_icon "instagram" %}<span class="ext-link-text"><strong>Instagram</strong><small>営業日カレンダー・新作</small></span></span><span class="ext-link-arrow">→</span></a>

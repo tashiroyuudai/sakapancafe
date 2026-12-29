@@ -47,7 +47,7 @@
   var device = w < 768 ? "mobile" : (w < 1024 ? "tablet" : "pc");
   var path = location.pathname;
   var page = path === "/" ? "top" : /^\/menu\/?$/.test(path) ? "menu" : /^\/detail\//.test(path) ? "detail"
-    : /^\/privacy/.test(path) ? "privacy" : /^\/post/.test(path) ? "post" : "other";
+    : /^\/privacy/.test(path) ? "privacy" : /^\/post/.test(path) ? "post" : /^\/calendar/.test(path) ? "calendar" : "other";
   add("pv:" + device);
   add("pg:" + page);
   var first = false;

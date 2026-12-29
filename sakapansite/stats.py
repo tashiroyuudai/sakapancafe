@@ -42,7 +42,7 @@ SOURCES = {
     "bing": "Bing 検索", "instagram": "Instagram", "facebook": "Facebook", "x": "X（旧Twitter）", "tabelog": "食べログ",
     "line": "LINE", "note": "note", "self": "サイト内", "other": "その他のサイト",
 }
-PAGES = {"top": "トップページ", "menu": "メニュー一覧", "detail": "メニューの詳細", "privacy": "プライバシーポリシー", "post": "お知らせ", "other": "その他"}
+PAGES = {"top": "トップページ", "menu": "メニュー一覧", "detail": "メニューの詳細", "privacy": "プライバシーポリシー", "post": "お知らせ", "calendar": "営業日カレンダー", "other": "その他"}
 SECTIONS = [
     ("top", "最初の画面"), ("story", "お店について"), ("menu", "メニュー"), ("reservation", "予約"),
     ("access", "アクセス・営業時間"), ("reviews", "口コミ・SNS"), ("contact", "お問い合わせ"),
@@ -52,7 +52,7 @@ CLICKS = {
     "tel": "電話をかける", "mail": "メール", "instagram": "Instagram", "x": "X", "facebook": "Facebook", "note": "note",
     "tabelog": "食べログ", "tabelog-reviews": "食べログ口コミ", "map": "Google マップ", "external": "外部サイト",
     "home": "トップへ", "menu-page": "メニュー一覧へ", "menu-detail": "メニューの詳細", "privacy": "プライバシーポリシー",
-    "post": "お知らせ", "page": "サイト内の他のページ", "tab-seat": "予約：お席に切り替え", "tab-pickup": "予約：持ち帰りに切り替え",
+    "post": "お知らせ", "page": "サイト内の他のページ", "line-add": "LINE 友だち追加", "tab-seat": "予約：お席に切り替え", "tab-pickup": "予約：持ち帰りに切り替え",
     "menu-filter": "メニューの絞り込み", "add-pickup": "受取予約に追加", "nav-open": "メニューを開く（スマホ）",
     "cal-month": "予約：月の切り替え", "button": "ボタン", "link": "リンク",
 }

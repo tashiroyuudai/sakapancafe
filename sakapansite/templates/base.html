@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/cafe.css' %}?v=20261229a">
+  <link rel="stylesheet" href="{% static 'css/cafe.css' %}?v=20261229b">
   {% block extra_head %}{% endblock %}
   {% if turnstile_site_key %}
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
@@ -79,6 +79,7 @@
         <div class="footer-sns">
           {% if store.instagram_url %}<a href="{{ store.instagram_url }}" target="_blank" rel="noopener noreferrer">Instagram</a>{% endif %}
           {% if store.x_url %}<a href="{{ store.x_url }}" target="_blank" rel="noopener noreferrer">X</a>{% endif %}
+          {% if store.line_url %}<a href="{{ store.line_url }}" target="_blank" rel="noopener noreferrer" data-track="line-add">LINE</a>{% endif %}
           {% if store.facebook_url %}<a href="{{ store.facebook_url }}" target="_blank" rel="noopener noreferrer">Facebook</a>{% endif %}
           {% if store.note_url %}<a href="{{ store.note_url }}" target="_blank" rel="noopener noreferrer">note</a>{% endif %}
           {% if store.tabelog_url %}<a href="{{ store.tabelog_url }}" target="_blank" rel="noopener noreferrer">食べログ</a>{% endif %}
@@ -97,7 +98,7 @@
   </div>
 
   {% block extra_scripts %}{% endblock %}
-  <script src="{% static 'js/track.js' %}?v=20261210a"></script>
+  <script src="{% static 'js/track.js' %}?v=20261229a"></script>
   <script src="{% static 'js/lp.js' %}?v=20261210a"></script>
 </body>
 </html>
